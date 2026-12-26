@@ -81,3 +81,21 @@ test("every scale in every key has one note per step and its root first", () => 
     assert.equal(new Set(notes.map((n) => n.pitch)).size, notes.length);
   }
 });
+
+test("each triad has its Nashville number", () => {
+  assert.deepEqual(T.triads(0, "major").map((c) => c.nashville), ["1", "2m", "3m", "4", "5", "6m", "7°"]);
+  assert.deepEqual(T.triads(9, "minor").map((c) => c.nashville), ["1m", "2°", "♭3", "4m", "5m", "♭6", "♭7"]);
+});
+
+test("common progressions, by degree, for major and minor keys", () => {
+  const chords = (mode, pitch, id) => T.PROGRESSIONS[mode].find((p) => p.id === id).degrees.map((d) => T.triads(pitch, mode)[d].name).join(" ");
+  assert.equal(chords("major", 0, "three-chord"), "C F G");
+  assert.equal(chords("major", 7, "pop"), "G D Em C");
+  assert.equal(chords("major", 2, "jazz"), "Em A D");
+  assert.equal(chords("major", 9, "blues").split(" ").length, 12);
+  assert.equal(chords("minor", 9, "minor-pop"), "Am F C G");
+  for (const mode of ["major", "minor"]) for (const p of T.PROGRESSIONS[mode]) {
+    assert.ok(p.name && p.use, `${p.id} has a name and a use`);
+    assert.ok(p.degrees.every((d) => Number.isInteger(d) && d >= 0 && d < 7), `${p.id} names only degrees 0–6`);
+  }
+});

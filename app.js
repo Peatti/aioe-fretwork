@@ -169,7 +169,26 @@ function triadsTab() {
         <button class="pill" data-act="scaleGhosts" ${pressed(state.scaleGhosts)}>Other scale notes</button>
       </div>
     </div>`;
-  return { top, mark };
+  return { top, mark, below: progressions(chords) };
+}
+
+/** Common progressions in the key, as Nashville numbers over the chords they are here. A chord shows on the neck when tapped. */
+function progressions(chords) {
+  const key = `${T.keyName(state.key, state.mode)} ${state.mode}`;
+  const cards = T.PROGRESSIONS[state.mode].map((p) => {
+    const columns = p.bars ?? p.degrees.length;
+    const steps = p.degrees.map((d) => {
+      const c = chords[d];
+      return `<button class="step" data-act="degree" data-val="${d}" ${pressed(d === state.degree)} title="Show ${c.name} on the neck">
+        <span class="num">${c.nashville}</span><span class="name">${c.name}</span></button>`;
+    });
+    return `<article class="prog"><div class="prog-head"><b>${p.name}</b><span class="sub">${p.use}</span></div>
+      <div class="steps" style="grid-template-columns: repeat(${columns}, minmax(0, 1fr))">${steps.join("")}</div></article>`;
+  });
+  return `<section class="progs" aria-label="Progressions">
+    <div class="progs-head"><h2>Progressions in ${key}</h2>
+      <div class="sub">Nashville numbers, with the chords they are in this key. Tap a chord to show it on the neck.</div></div>
+    <div class="prog-grid">${cards.join("")}</div></section>`;
 }
 
 function scalesTab() {
@@ -226,7 +245,9 @@ function render() {
   const views = TABS.map((t) => ({ id: t.id, ...(t.draw ? t.draw() : soonTab(t)) }));
   // A hidden layer still takes up room (style.css), so it holds the cell's height, but it can't be seen, clicked or focused.
   $("stack").innerHTML = views.map((v) => `<div class="layer" ${v.id === state.tab ? "" : "hidden inert"}>${v.top}</div>`).join("");
-  $("neck").innerHTML = neck(views.find((v) => v.id === state.tab).mark);
+  const view = views.find((v) => v.id === state.tab);
+  $("neck").innerHTML = neck(view.mark);
+  $("below").innerHTML = view.below ?? "";
 }
 
 document.addEventListener("click", (event) => {
@@ -255,7 +276,7 @@ async function start() {
   try {
     const result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "fretwork", version: "0.1.0" },
+      appInfo: { name: "fretwork", version: "0.2.0" },
       appCapabilities: {},
     });
     notify("ui/notifications/initialized", {});

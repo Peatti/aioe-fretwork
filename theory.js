@@ -92,7 +92,8 @@
     });
   }
 
-  /** The seven triads of a major or natural minor key: `{ degree, roman, name, quality, tones }`. */
+  /** The seven triads of a major or natural minor key: `{ degree, roman, nashville, name, quality, tones }`.
+   *  `nashville` numbers each chord from the key's root, as the Nashville number system writes it: 1, 2m, ♭3, 7°. */
   function triads(pitch, mode) {
     const notes = scale(pitch, mode === "minor" ? "minor" : "major");
     return notes.map((root, i) => {
@@ -104,6 +105,7 @@
         degree: i,
         roman: (q.lower ? ROMAN[i].toLowerCase() : ROMAN[i]) + q.mark,
         name: root.name + q.suffix,
+        nashville: (root.interval === "R" ? "1" : root.interval) + q.suffix,
         quality,
         tones: [
           { pitch: root.pitch, name: root.name, role: "R", interval: "R" },
@@ -113,6 +115,28 @@
       };
     });
   }
+
+  /** Common progressions, as degrees of the key (0 = the 1 chord), using only the key's own triads.
+   *  `bars` is how many chords to a line when they are shown, for forms like the 12-bar blues. */
+  const PROGRESSIONS = {
+    major: [
+      { id: "three-chord", name: "Three-chord trick", use: "Rock, folk and country", degrees: [0, 3, 4] },
+      { id: "pop", name: "Pop progression", use: "Countless pop songs", degrees: [0, 4, 5, 3] },
+      { id: "doo-wop", name: "'50s progression", use: "Doo-wop and ballads", degrees: [0, 5, 3, 4] },
+      { id: "sad-pop", name: "Minor-feel pop", use: "The pop progression starting on the 6m", degrees: [5, 3, 0, 4] },
+      { id: "jazz", name: "2–5–1", use: "The jazz turnaround", degrees: [1, 4, 0] },
+      { id: "rock", name: "Rock", use: "Classic rock: down from the 5 to the 4", degrees: [0, 4, 3, 0] },
+      { id: "blues", name: "12-bar blues", use: "Blues and rock 'n' roll, one chord a bar", degrees: [0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4], bars: 4 },
+    ],
+    minor: [
+      { id: "minor-three", name: "Minor three-chord", use: "The minor 1, 4 and 5", degrees: [0, 3, 4] },
+      { id: "minor-pop", name: "Minor pop", use: "Epic, anthemic pop and film music", degrees: [0, 5, 2, 6] },
+      { id: "aeolian", name: "Aeolian rock", use: "Rock and metal riffs", degrees: [0, 5, 6, 0] },
+      { id: "down-and-back", name: "Down and back", use: "Steps down from the 1m and back up", degrees: [0, 6, 5, 6] },
+      { id: "minor-jazz", name: "Minor 2–5–1", use: "The minor turnaround", degrees: [1, 4, 0] },
+      { id: "minor-blues", name: "Minor 12-bar blues", use: "Minor blues, one chord a bar", degrees: [0, 0, 0, 0, 3, 3, 0, 0, 5, 4, 0, 4], bars: 4 },
+    ],
+  };
 
   /** The pitch class at a fret (0 = open) on a string (0 = high e). */
   function pitchAt(string, fret) {
@@ -126,7 +150,7 @@
     return (notes.some((n) => n.name.includes("♭")) ? FLATS : SHARPS)[pitch];
   }
 
-  const FretworkTheory = { SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, pitchAt, noteName };
+  const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, pitchAt, noteName };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
 })(typeof globalThis === "object" ? globalThis : this);

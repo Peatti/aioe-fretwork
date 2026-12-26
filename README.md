@@ -2,7 +2,7 @@
 
 An app for the [AIOE](https://github.com/Peatti/aioe) that teaches the guitar neck. Pick a key and see it on all six strings, from the open strings to the 12th fret, in standard tuning with the high e string at the top.
 
-- **Triads**: the seven chords of a major or minor key. Pick one and every root, third and fifth of it lights up on the neck. Show note names or intervals, narrow it to three neighbouring strings (1–3, 2–4, 3–5, 4–6) to practise one group at a time, or show the key's other notes faintly.
+- **Triads**: the seven chords of a major or minor key. Pick one and every root, third and fifth of it lights up on the neck. Show note names or intervals, narrow it to three neighbouring strings (1–3, 2–4, 3–5, 4–6) to practise one group at a time, or show the key's other notes faintly. Under the neck are common progressions for the key (the three-chord trick, the pop progression, 2–5–1, the 12-bar blues and more) as Nashville numbers with the chords they are in that key; tap a chord to show it on the neck.
 - **Scales**: major, natural minor, the pentatonics, blues, harmonic and melodic minor, and the modes. Show note names or intervals, and colour the 3rd and 5th to see the chord inside the scale. The blues scale's ♭5 is marked as the blue note.
 - **Coming later**: Arpeggios, CAGED, Intervals, Progressions and Note finder, shown as tabs marked "soon".
 
