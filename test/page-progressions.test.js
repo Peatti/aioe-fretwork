@@ -57,7 +57,7 @@ test("the Progressions tab: step and play through the changes", { skip, timeout:
     await page.clock.install();
 
     // The same frame as the other tabs, wide and on a phone.
-    for (const size of [{ width: 1200, height: 900 }, { width: 390, height: 844 }]) {
+    for (const size of [{ width: 1200, height: 900 }, { width: 900, height: 900 }, { width: 600, height: 900 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(size);
       await click(frame, "tab", "triads");
       const triadsNeck = await neckBox(frame);
@@ -104,6 +104,11 @@ test("the Progressions tab: step and play through the changes", { skip, timeout:
     assert.equal(await announce.textContent(), "G, step 3 of 3");
     await steps.nth(1).click();
     assert.deepEqual(await current(frame), { step: 1, chord: "F" }, "tapping a step goes to it");
+    assert.equal(await steps.nth(1).getAttribute("aria-label"), "Step 2 of 3: 4, F");
+    const said = await announce.textContent();
+    await steps.nth(1).click();
+    assert.notEqual(await announce.textContent(), said, "the same chord again is heard again");
+    assert.equal((await announce.textContent()).trim(), "F, step 2 of 3");
     assert.deepEqual((await marks(frame)).now, ["A", "C", "F"]);
 
     // Show next chord: the notes of the chord after it outlined, a note in both marked as staying.
@@ -119,6 +124,11 @@ test("the Progressions tab: step and play through the changes", { skip, timeout:
     assert.equal(m.count, 3, "one three-note shape");
     assert.deepEqual(m.now, ["C", "E", "G"]);
     assert.match(await text(frame.locator("#prog-now")), /Frets e 0 · B 1 · G 0/);
+    assert.deepEqual(m.stays, ["C"], "in a close shape, the finger that stays put is ringed");
+    assert.match(await text(frame.locator("#prog-now")), /Next: F\. C stays\./, "and named");
+    await click(frame, "step", 1);
+    assert.deepEqual((await marks(frame)).stays, []);
+    assert.match(await text(frame.locator("#prog-now")), /Next: G\. No finger stays put\./);
     await click(frame, "step", 2);
     assert.match(await text(frame.locator("#prog-now")), /Frets e 3 · B 3 · G 4/, "jumping to G gives the shape playing to it would");
     await click(frame, "step", 0);

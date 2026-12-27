@@ -49,6 +49,9 @@ function applyContext(context) {
   if (context.theme === "dark" || context.theme === "light") document.documentElement.style.colorScheme = context.theme;
 }
 
+/** The tempo's range in beats a minute. */
+const TEMPO = { min: 40, max: 160 };
+
 // ---- State. The key is a pitch class (0 = C), so it carries across tabs whichever way each tab spells it.
 
 const TABS = [
@@ -75,7 +78,7 @@ const state = {
   step: 0, // Progressions: which step of the progression, 0 = the first
   beat: 0, // Progressions: which beat of the step, 0 = the first
   playing: false, // Progressions: stepping on by itself, a chord every `beatsPerChord` beats
-  tempo: 80, // Progressions: beats a minute, 40 to 160
+  tempo: 80, // Progressions: beats a minute, TEMPO.min to TEMPO.max
   beatsPerChord: 4, // Progressions: 2 or 4
   showNext: false, // Progressions: outline the next chord's notes
   shapeSet: "all", // Progressions: "all" for the whole neck, or a STRING_SETS id for one close shape per chord
@@ -88,7 +91,9 @@ const FILL = { R: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", other: "v
 const INK = { R: "#fff", 3: "#2a1d00", 5: "#fff", other: "#fff", blue: "#fff" };
 const LEGEND_TEXT = { R: "Root", 3: "Third", 5: "Fifth", blue: "Blue note", other: "Other scale notes" };
 
-const legend = (roles) => `<div class="legend">${roles.map((r) => `<span><i class="dot" style="background:${FILL[r]}"></i>${LEGEND_TEXT[r]}</span>`).join("")}</div>`;
+/** The legend for the note colours in `roles`, then any `extra` items as markup. */
+const legend = (roles, extra = "") =>
+  `<div class="legend">${roles.map((r) => `<span><i class="dot" style="background:${FILL[r]}"></i>${LEGEND_TEXT[r]}</span>`).join("")}${extra}</div>`;
 
 function pressed(on) {
   return `aria-pressed="${on}"`;
@@ -103,6 +108,10 @@ function keyRow(flavour) {
 function segmented(act, current, options) {
   return `<span class="seg">${options.map(([value, text]) => `<button data-act="${act}" data-val="${value}" ${pressed(value === current)}>${text}</button>`).join("")}</span>`;
 }
+
+/** The string-set buttons, after a first one, `[value, text]`, for none. */
+const stringSetSwitch = (act, current, first) =>
+  segmented(act, current, [first, ...T.STRING_SETS.map((x) => [x.id, x.id.replace("-", "–")])]);
 
 const labelSwitch = () => segmented("labels", state.labels, [["notes", "Note names"], ["intervals", "Intervals"]]);
 const formula = (notes) => notes.map((n) => `<b style="color:${FILL[n.role]}">${n.name}</b> <small>(${n.interval})</small>`).join(" · ");
@@ -178,7 +187,7 @@ function triadsTab() {
       <div class="formula">${chord.name} = ${formula(chord.tones)}</div>
       <div class="row">
         ${labelSwitch()}
-        ${segmented("set", state.stringSet, [["all", "All strings"], ...T.STRING_SETS.map((x) => [x.id, x.id.replace("-", "–")])])}
+        ${stringSetSwitch("set", state.stringSet, ["all", "All strings"])}
         <button class="pill" data-act="scaleGhosts" ${pressed(state.scaleGhosts)}>Other scale notes</button>
       </div>
     </div>`;
@@ -223,6 +232,8 @@ function progressionView() {
   const now = chords[step], next = chords[after];
   const shapes = state.shapeSet === "all" ? null : T.progressionShapes(chords, state.shapeSet);
   const label = (t) => (state.labels === "notes" ? t.name : t.interval);
+  // What stays for the next chord: in a close shape, a finger that doesn't move; on the whole neck, a shared note.
+  const stays = shapes ? T.sharedPlaces(shapes[step], shapes[after]) : T.commonTones(now, next);
   const mark = (s, f) => {
     let here, there;
     if (shapes) {
@@ -238,7 +249,7 @@ function progressionView() {
     if (there) return { outline: true, role: there.role, label: label(there) };
     return null;
   };
-  return { prog, chords, n, step, now, next, shapes, mark };
+  return { prog, chords, n, step, now, next, shapes, stays, mark };
 }
 
 const beatText = () => `Beat <b>${state.beat + 1}</b> of ${state.beatsPerChord}`;
@@ -247,18 +258,18 @@ const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} 
 
 /** The line under the steps: the chord now, its notes, and what stays for the next one. */
 function nowLine(v) {
-  const stays = v.now.tones.filter((t) => v.next.tones.some((u) => u.pitch === t.pitch)).map((t) => t.name);
+  const stays = v.stays.map((t) => t.name);
   const shape = v.shapes ? ` <span class="sub">Frets ${v.shapes[v.step].map((p) => `${T.STRINGS[p.string].name} ${p.fret}`).join(" · ")}</span>` : "";
   return `<div>${v.now.name} = ${formula(v.now.tones)}${shape}</div>
-    <div class="sub">Next: <b>${v.next.name}</b>. ${stays.length ? `${listed(stays)} ${stays.length > 1 ? "stay" : "stays"}.` : "No notes stay."}</div>`;
+    <div class="sub">Next: <b>${v.next.name}</b>. ${stays.length ? `${listed(stays)} ${stays.length > 1 ? "stay" : "stays"}.` : (v.shapes ? "No finger stays put." : "No notes stay.")}</div>`;
 }
 
 function progressionsTab() {
   const v = progressionView();
   const key = `${T.keyName(state.key, state.mode)} ${state.mode}`;
-  const legendRoles = legend(["R", 3, 5]).replace(/<\/div>$/, state.showNext
-    ? '<span><i class="dot ring-next"></i>Next chord</span><span><i class="dot ring-stays" style="background:var(--root)"></i>Stays</span></div>'
-    : "</div>");
+  const legendRoles = legend(["R", 3, 5], state.showNext
+    ? '<span><i class="dot ring-next"></i>Next chord</span><span><i class="dot ring-stays" style="background:var(--root)"></i>Stays</span>'
+    : "");
   const top = `
     <div class="head"><div><h1>${v.prog.name} in ${key}</h1>
       <div class="sub">${v.prog.use}. Step or play through the changes.</div></div>
@@ -275,23 +286,23 @@ function progressionsTab() {
         <button class="pill" data-act="prev"><span aria-hidden="true">◀ </span>Previous</button>
         <button class="pill play" data-act="play">${state.playing ? '<span aria-hidden="true">❚❚ </span>Pause' : '<span aria-hidden="true">▶ </span>Play'}</button>
         <button class="pill" data-act="next">Next<span aria-hidden="true"> ▶</span></button>
-        <label class="tempo">Tempo <input type="range" data-act="tempo" min="40" max="160" step="1" value="${state.tempo}"
+        <label class="tempo">Tempo <input type="range" data-act="tempo" min="${TEMPO.min}" max="${TEMPO.max}" step="1" value="${state.tempo}"
           aria-valuetext="${state.tempo} beats a minute"> <output id="prog-tempo">${state.tempo}</output> bpm</label>
-        <span class="grp" role="group" aria-label="Beats per chord"><span class="group-label">Beats a chord</span>${segmented("beats", String(state.beatsPerChord), [["2", "2"], ["4", "4"]])}</span>
+        <span class="grp" role="group" aria-label="Beats per chord"><span class="group-label">Beats per chord</span>${segmented("beats", String(state.beatsPerChord), [["2", "2"], ["4", "4"]])}</span>
         <span class="beat" id="prog-beat">${beatText()}</span>
       </div>
       <div class="row">
         ${labelSwitch()}
         <button class="pill" data-act="showNext" ${pressed(state.showNext)}>Show next chord</button>
-        <span role="group" aria-label="Close shapes">${segmented("shapeSet", state.shapeSet, [["all", "Whole neck"], ...T.STRING_SETS.map((x) => [x.id, x.id.replace("-", "–")])])}</span>
+        <span role="group" aria-label="Close shapes">${stringSetSwitch("shapeSet", state.shapeSet, ["all", "Whole neck"])}</span>
       </div>
     </div>`;
   const steps = v.chords.map((c, i) => `<button class="step" data-act="step" data-val="${i}" ${i === v.step ? 'aria-current="step"' : ""}
-      aria-label="Step ${i + 1} of ${v.n}: ${c.name}"><span class="num">${c.nashville}</span><span class="name">${c.name}</span></button>`);
+      aria-label="Step ${i + 1} of ${v.n}: ${c.nashville}, ${c.name}"><span class="num">${c.nashville}</span><span class="name">${c.name}</span></button>`);
   const below = `<section class="progs play-steps" aria-label="The changes">
     <div class="steps" style="grid-template-columns: repeat(${v.prog.bars ?? v.n}, minmax(0, 1fr))">${steps.join("")}</div>
     <div class="formula" id="prog-now">${nowLine(v)}</div></section>`;
-  return { top, mark: v.mark, below, neckClass: "changes" };
+  return { top, mark: v.mark, below, neckClass: FADE_IN };
 }
 
 /** After a beat: the beat count, and when the chord changed, the neck, the current step and the line under it. */
@@ -300,7 +311,7 @@ function showProgress(changed) {
   if (!changed || state.tab !== "progressions") return;
   const v = progressionView();
   const box = $("neck"), scroll = box.scrollLeft;
-  box.innerHTML = neck(v.mark, "changes");
+  box.innerHTML = neck(v.mark, FADE_IN);
   box.scrollLeft = scroll;
   document.querySelectorAll('#below [data-act="step"]').forEach((b) => {
     if (Number(b.dataset.val) === v.step) b.setAttribute("aria-current", "step");
@@ -308,6 +319,9 @@ function showProgress(changed) {
   });
   $("prog-now").innerHTML = nowLine(v);
 }
+
+/** The neck's class that fades each new chord in (style.css), unless the user asked for less motion. */
+const FADE_IN = "changes";
 
 let timer = null;
 
@@ -338,6 +352,13 @@ function pause() {
   timer = null;
 }
 
+/** For a new progression: stopped, at its first beat. */
+function restart() {
+  pause();
+  state.step = 0;
+  state.beat = 0;
+}
+
 /** Go to a step by hand: from its first beat, and tell a screen reader the chord. */
 function goTo(step) {
   const n = currentProgression().degrees.length;
@@ -345,7 +366,9 @@ function goTo(step) {
   state.beat = 0;
   if (state.playing) schedule();
   const v = progressionView();
-  $("announce").textContent = `${v.now.name}, step ${v.step + 1} of ${v.n}`;
+  // A changed text is heard, so the same chord again gets a no-break space on the end, or loses it.
+  const said = `${v.now.name}, step ${v.step + 1} of ${v.n}`;
+  $("announce").textContent = $("announce").textContent === said ? `${said}\u00a0` : said;
 }
 
 function scalesTab() {
@@ -421,7 +444,7 @@ document.addEventListener("click", (event) => {
   switch (el.dataset.act) {
     case "tab": if (value !== state.tab) pause(); state.tab = value; break;
     case "key": pause(); state.key = Number(value); break;
-    case "mode": if (value !== state.mode) { pause(); state.step = 0; state.beat = 0; } state.mode = value; break;
+    case "mode": if (value !== state.mode) restart(); state.mode = value; break;
     case "prev": goTo(state.step - 1); break;
     case "next": goTo(state.step + 1); break;
     case "step": goTo(Number(value)); break;
@@ -442,10 +465,8 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("change", (event) => {
   if (event.target.dataset?.act !== "progression") return;
-  pause();
+  restart();
   state.progression = event.target.value;
-  state.step = 0;
-  state.beat = 0;
   render();
 });
 
@@ -453,7 +474,7 @@ document.addEventListener("change", (event) => {
 document.addEventListener("input", (event) => {
   const el = event.target;
   if (el.dataset?.act !== "tempo") return;
-  state.tempo = Math.min(160, Math.max(40, Number(el.value)));
+  state.tempo = Math.min(TEMPO.max, Math.max(TEMPO.min, Number(el.value)));
   el.setAttribute("aria-valuetext", `${state.tempo} beats a minute`);
   $("prog-tempo").textContent = state.tempo;
   if (state.playing) schedule();

@@ -150,3 +150,13 @@ test("the three-chord trick in C on strings 1–3: the open C shape, then F and 
   assert.deepEqual(shapes.map((s) => s.map((p) => p.name).join(" ")), ["E C G", "F C A", "G D B"]);
   assert.deepEqual(shapes[0].map((p) => p.role), ["3", "R", "5"]);
 });
+
+test("what stays from one chord to the next: shared notes, and in close shapes the fingers that don't move", () => {
+  const [C, , , F, G, Am] = T.triads(0, "major");
+  assert.deepEqual(T.commonTones(C, F).map((t) => t.name), ["C"]);
+  assert.deepEqual(T.commonTones(C, Am).map((t) => t.name), ["C", "E"]);
+  assert.deepEqual(T.commonTones(F, G), []);
+  const [c, f, g] = T.progressionShapes([C, F, G], "1-3");
+  assert.deepEqual(T.sharedPlaces(c, f).map((p) => [p.name, p.string, p.fret]), [["C", 1, 1]], "the C on the B string, fret 1, stays put");
+  assert.deepEqual(T.sharedPlaces(f, g), []);
+});

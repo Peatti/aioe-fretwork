@@ -1,4 +1,5 @@
-// The music theory behind Fretwork: scales, triads and the notes on the neck, spelled the way a musician would.
+// The music theory behind Fretwork: scales, triads, progressions and their close shapes, and the notes on the neck,
+// spelled the way a musician would.
 // No screen or protocol here, so it can be tested on its own (test/theory.test.js). Pitches are pitch classes,
 // 0 = C to 11 = B. Notes are spelled from their degree: the 3rd of a scale always takes the letter two up from the root.
 (function (root) {
@@ -150,6 +151,16 @@
     return (notes.some((n) => n.name.includes("♭")) ? FLATS : SHARPS)[pitch];
   }
 
+  /** The tones of chord `a` whose pitch is also in chord `b`: the notes that stay when `a` moves to `b`. */
+  function commonTones(a, b) {
+    return a.tones.filter((t) => b.tones.some((u) => u.pitch === t.pitch));
+  }
+
+  /** The notes of shape `a` at the same string and fret in shape `b`: the fingers that stay put from one to the other. */
+  function sharedPlaces(a, b) {
+    return a.filter((p) => b.some((q) => q.string === p.string && q.fret === p.fret));
+  }
+
   /** Every close shape of a triad on a string set: one root, one 3rd and one 5th, one on each of its three strings,
    *  within 4 frets from the lowest to the highest. Each is a list of `{ string, fret, pitch, name, role, interval }`
    *  in the set's string order, and the list runs from the lowest on the neck up (see `lowerShape`). */
@@ -202,7 +213,7 @@
   }
 
   const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, pitchAt, noteName,
-    closeShapes, lowerShape, shapeMove, progressionShapes };
+    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
 })(typeof globalThis === "object" ? globalThis : this);
