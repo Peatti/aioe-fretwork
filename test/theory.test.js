@@ -99,3 +99,61 @@ test("common progressions, by degree, for major and minor keys", () => {
     assert.ok(p.degrees.every((d) => Number.isInteger(d) && d >= 0 && d < 7), `${p.id} names only degrees 0–6`);
   }
 });
+
+test("seventh chords of a major key", () => {
+  const chords = T.sevenths(0, "major");
+  assert.deepEqual(chords.map((c) => c.name), ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7♭5"]);
+  assert.deepEqual(chords.map((c) => c.quality), ["maj7", "m7", "m7", "maj7", "7", "m7", "m7♭5"]);
+  assert.deepEqual(chords.map((c) => c.roman), ["Imaj7", "ii7", "iii7", "IVmaj7", "V7", "vi7", "viiø7"]);
+  assert.deepEqual(chords.map((c) => c.label), ["major 7th", "minor 7th", "minor 7th", "major 7th", "dominant 7th", "minor 7th", "half-diminished"]);
+});
+
+test("seventh chords of a natural minor key", () => {
+  const chords = T.sevenths(0, "minor");
+  assert.deepEqual(chords.map((c) => c.name), ["Cm7", "Dm7♭5", "E♭maj7", "Fm7", "Gm7", "A♭maj7", "B♭7"]);
+  assert.deepEqual(chords.map((c) => c.quality), ["m7", "m7♭5", "maj7", "m7", "m7", "maj7", "7"]);
+  assert.deepEqual(chords.map((c) => c.roman), ["i7", "iiø7", "IIImaj7", "iv7", "v7", "VImaj7", "VII7"]);
+});
+
+test("a seventh chord's tones are root, 3rd, 5th and 7th, spelled and labelled", () => {
+  const tones = (c) => c.tones.map((t) => `${t.name} ${t.role} ${t.interval}`);
+  const fsharp = T.sevenths(6, "major");
+  assert.deepEqual(tones(fsharp[0]), ["F♯ R R", "A♯ 3 3", "C♯ 5 5", "E♯ 7 7"]);
+  assert.deepEqual(tones(fsharp[4]), ["C♯ R R", "E♯ 3 3", "G♯ 5 5", "B 7 ♭7"]);
+  assert.deepEqual(tones(fsharp[6]), ["E♯ R R", "G♯ 3 ♭3", "B 5 ♭5", "D♯ 7 ♭7"]);
+  const eflat = T.sevenths(3, "minor");
+  assert.deepEqual(eflat.map((c) => c.name), ["E♭m7", "Fm7♭5", "G♭maj7", "A♭m7", "B♭m7", "C♭maj7", "D♭7"]);
+  assert.deepEqual(tones(eflat[5]), ["C♭ R R", "E♭ 3 3", "G♭ 5 5", "B♭ 7 7"]);
+  assert.deepEqual(tones(eflat[1]), ["F R R", "A♭ 3 ♭3", "C♭ 5 ♭5", "E♭ 7 ♭7"]);
+});
+
+test("the 7th is labelled 7 when major and ♭7 when minor, in every key", () => {
+  for (const mode of ["major", "minor"]) for (let pc = 0; pc < 12; pc++) for (const c of T.sevenths(pc, mode)) {
+    const seventh = c.tones[3];
+    assert.equal(seventh.role, "7");
+    assert.equal(seventh.interval, c.quality === "maj7" ? "7" : "♭7", `${c.name}`);
+  }
+});
+
+test("a seventh chord grows from the key's triad on the same degree", () => {
+  for (const mode of ["major", "minor"]) for (let pc = 0; pc < 12; pc++) {
+    const triads = T.triads(pc, mode);
+    for (const c of T.sevenths(pc, mode)) {
+      assert.equal(c.triad.name, triads[c.degree].name);
+      assert.deepEqual(c.tones.slice(0, 3), triads[c.degree].tones);
+    }
+  }
+  assert.equal(T.sevenths(0, "major")[4].triad.name, "G");
+  assert.equal(T.sevenths(0, "major")[6].triad.name, "B°");
+});
+
+test("every position holds all four notes of every seventh chord", () => {
+  assert.deepEqual(T.POSITIONS.map((p) => p.id), ["all", "0-4", "3-7", "5-9", "8-12"]);
+  for (const pos of T.POSITIONS) {
+    const pitches = new Set();
+    for (let s = 0; s < T.STRINGS.length; s++) for (let f = pos.from; f <= pos.to; f++) pitches.add(T.pitchAt(s, f));
+    for (const mode of ["major", "minor"]) for (let pc = 0; pc < 12; pc++) for (const c of T.sevenths(pc, mode)) {
+      assert.ok(c.tones.every((t) => pitches.has(t.pitch)), `${c.name} in ${pos.id}`);
+    }
+  }
+});

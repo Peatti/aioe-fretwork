@@ -1,4 +1,4 @@
-// The music theory behind Fretwork: scales, triads and the notes on the neck, spelled the way a musician would.
+// The music theory behind Fretwork: scales, triads, seventh chords and the notes on the neck, spelled the way a musician would.
 // No screen or protocol here, so it can be tested on its own (test/theory.test.js). Pitches are pitch classes,
 // 0 = C to 11 = B. Notes are spelled from their degree: the 3rd of a scale always takes the letter two up from the root.
 (function (root) {
@@ -116,6 +116,46 @@
     });
   }
 
+  /** The seventh chords a major or natural minor key holds, by triad quality and the 7th's semitones above the root. */
+  const SEVENTH = {
+    "major 11": { quality: "maj7", label: "major 7th", suffix: "maj7", mark: "maj7" },
+    "major 10": { quality: "7", label: "dominant 7th", suffix: "7", mark: "7" },
+    "minor 10": { quality: "m7", label: "minor 7th", suffix: "m7", mark: "7" },
+    "diminished 10": { quality: "m7♭5", label: "half-diminished", suffix: "m7♭5", mark: "ø7" },
+  };
+
+  /** The seven seventh chords of a major or natural minor key: each triad with the scale note a 7th above its root on
+   *  top. `{ degree, roman, name, quality, label, triad, tones }`, where `triad` is the triad it grows from (as `triads`
+   *  gives it) and `tones` are root, 3rd, 5th and 7th, the 7th labelled "7" (major 7th) or "♭7" (minor 7th). */
+  function sevenths(pitch, mode) {
+    const notes = scale(pitch, mode === "minor" ? "minor" : "major");
+    return triads(pitch, mode).map((triad, i) => {
+      const root = notes[i], seventh = notes[(i + 6) % 7];
+      const s = mod12(seventh.pitch - root.pitch);
+      const q = SEVENTH[`${triad.quality} ${s}`];
+      if (!q) throw new Error(`no seventh chord for a ${triad.quality} triad with a 7th ${s} semitones up`);
+      const roman = QUALITY[triad.quality].lower ? ROMAN[i].toLowerCase() : ROMAN[i];
+      return {
+        degree: i,
+        roman: roman + q.mark,
+        name: root.name + q.suffix,
+        quality: q.quality,
+        label: q.label,
+        triad,
+        tones: [...triad.tones, { pitch: seventh.pitch, name: seventh.name, role: "7", interval: s === 11 ? "7" : "♭7" }],
+      };
+    });
+  }
+
+  /** Stretches of the neck to play an arpeggio in, frets `from` to `to` inclusive. "all" is the whole neck. */
+  const POSITIONS = [
+    { id: "all", name: "Whole neck", from: 0, to: 12 },
+    { id: "0-4", name: "Frets 0–4", from: 0, to: 4 },
+    { id: "3-7", name: "Frets 3–7", from: 3, to: 7 },
+    { id: "5-9", name: "Frets 5–9", from: 5, to: 9 },
+    { id: "8-12", name: "Frets 8–12", from: 8, to: 12 },
+  ];
+
   /** Common progressions, as degrees of the key (0 = the 1 chord), using only the key's own triads.
    *  `bars` is how many chords to a line when they are shown, for forms like the 12-bar blues. */
   const PROGRESSIONS = {
@@ -150,7 +190,7 @@
     return (notes.some((n) => n.name.includes("♭")) ? FLATS : SHARPS)[pitch];
   }
 
-  const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, pitchAt, noteName };
+  const FretworkTheory = { POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, sevenths, pitchAt, noteName };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
 })(typeof globalThis === "object" ? globalThis : this);
