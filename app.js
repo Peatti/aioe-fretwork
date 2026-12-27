@@ -1,4 +1,4 @@
-// Fretwork: a tab per topic (Triads, Scales, more to come), each with its controls above one shared neck, frets 0–12.
+// Fretwork: a tab per topic (Triads, Scales, Arpeggios, more to come), each with its controls above one shared neck, frets 0–12.
 // theory.js does the music. This file speaks the host protocol of the apps spec (ui/initialize, then
 // ui/notifications/initialized, following the host's theme and style variables) and draws the screen. It keeps no
 // notes and asks for no brain branches: what you pick lives only while the app is open.
@@ -53,7 +53,7 @@ function applyContext(context) {
 const TABS = [
   { id: "triads", name: "Triads", draw: triadsTab },
   { id: "scales", name: "Scales", draw: scalesTab },
-  { id: "arpeggios", name: "Arpeggios", soon: "Seventh-chord arpeggios (maj7, m7, 7, m7♭5) for each chord in the key, on the same neck." },
+  { id: "arpeggios", name: "Arpeggios", draw: arpeggiosTab },
   { id: "caged", name: "CAGED", soon: "The five CAGED chord shapes for the key, and how they link up the neck." },
   { id: "intervals", name: "Intervals", soon: "Pick a note and see every interval from it: where the 3rd, 5th or octave sits on each string." },
   { id: "progressions", name: "Progressions", soon: "Common progressions (I–IV–V, ii–V–I, I–V–vi–IV) in the key, stepping through each chord on the neck." },
@@ -63,21 +63,22 @@ const TABS = [
 const state = {
   tab: "triads",
   key: 0,
-  mode: "major", // Triads: major or minor key
-  degree: 0, // Triads: which chord of the key, 0 = I
+  mode: "major", // Triads and Arpeggios: major or minor key
+  degree: 0, // Triads and Arpeggios: which chord of the key, 0 = I
   scale: "major", // Scales: a SCALES id
   labels: "notes", // "notes" or "intervals"
   stringSet: "all", // Triads: "all" or a STRING_SETS id
   scaleGhosts: false, // Triads: show the key's other notes faintly
   chordTones: true, // Scales: colour the 3rd and 5th
+  position: "all", // Arpeggios: "all" or a POSITIONS id; notes outside it go faint
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
 // to build as markup.
 
-const FILL = { R: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", other: "var(--other)", blue: "var(--blue-note)" };
-const INK = { R: "#fff", 3: "#2a1d00", 5: "#fff", other: "#fff", blue: "#fff" };
-const LEGEND_TEXT = { R: "Root", 3: "Third", 5: "Fifth", blue: "Blue note", other: "Other scale notes" };
+const FILL = { R: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "var(--seventh)", other: "var(--other)", blue: "var(--blue-note)" };
+const INK = { R: "#fff", 3: "#2a1d00", 5: "#fff", 7: "#fff", other: "#fff", blue: "#fff" };
+const LEGEND_TEXT = { R: "Root", 3: "Third", 5: "Fifth", 7: "Seventh", blue: "Blue note", other: "Other scale notes" };
 
 const legend = (roles) => `<div class="legend">${roles.map((r) => `<span><i class="dot" style="background:${FILL[r]}"></i>${LEGEND_TEXT[r]}</span>`).join("")}</div>`;
 
@@ -94,6 +95,14 @@ function keyRow(flavour) {
 function segmented(act, current, options) {
   return `<span class="seg">${options.map(([value, text]) => `<button data-act="${act}" data-val="${value}" ${pressed(value === current)}>${text}</button>`).join("")}</span>`;
 }
+
+const modeRow = () => `<div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}</div>`;
+
+/** The key's chords as buttons, each with its roman numeral, name and `describe(chord)` under it. */
+const chordButtons = (chords, describe) => `<div class="chords">${chords
+  .map((c) => `<button class="chord" data-act="degree" data-val="${c.degree}" ${pressed(c.degree === state.degree)}>
+    <small>${c.roman}</small><b>${c.name}</b><small>${describe(c)}</small></button>`)
+  .join("")}</div>`;
 
 const labelSwitch = () => segmented("labels", state.labels, [["notes", "Note names"], ["intervals", "Intervals"]]);
 const formula = (notes) => notes.map((n) => `<b style="color:${FILL[n.role]}">${n.name}</b> <small>(${n.interval})</small>`).join(" · ");
@@ -155,12 +164,9 @@ function triadsTab() {
       ${legend(["R", 3, 5])}</div>
     <div class="controls">
       ${keyRow(state.mode)}
-      <div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}</div>
+      ${modeRow()}
     </div>
-    <div class="chords">${chords
-      .map((c) => `<button class="chord" data-act="degree" data-val="${c.degree}" ${pressed(c.degree === state.degree)}>
-        <small>${c.roman}</small><b>${c.name}</b><small>${c.quality}</small></button>`)
-      .join("")}</div>
+    ${chordButtons(chords, (c) => c.quality)}
     <div class="toolbar">
       <div class="formula">${chord.name} = ${formula(chord.tones)}</div>
       <div class="row">
@@ -226,6 +232,45 @@ function scalesTab() {
   return { top, mark };
 }
 
+function arpeggiosTab() {
+  const key = T.keyName(state.key, state.mode);
+  const chords = T.sevenths(state.key, state.mode);
+  const chord = chords[state.degree];
+  const pos = T.POSITIONS.find((p) => p.id === state.position);
+  const mark = (s, f) => {
+    const tone = chord.tones.find((t) => t.pitch === T.pitchAt(s, f));
+    return tone ? { role: tone.role, label: state.labels === "notes" ? tone.name : tone.interval, faint: pos && (f < pos.from || f > pos.to) } : null;
+  };
+  const where = !pos ? "from the open strings to the 12th fret" : `on the whole neck, with frets ${pos.from}–${pos.to} picked out`;
+  const top = `
+    <div class="head"><div><h1>Arpeggios in ${key} ${state.mode}</h1>
+      <div class="sub">Every ${chord.name} arpeggio tone ${where}</div></div>
+      ${legend(["R", 3, 5, 7])}</div>
+    <div class="controls">
+      ${keyRow(state.mode)}
+      ${modeRow()}
+    </div>
+    ${chordButtons(chords, (c) => c.label)}
+    <div class="toolbar">
+      <div class="formula">${chord.name} = ${formula(chord.tones)}</div>
+      <div class="row">
+        ${labelSwitch()}
+        ${segmented("position", state.position, [["all", "Whole neck"], ...T.POSITIONS.map((p) => [p.id, p.id.replace("-", "–")])])}
+      </div>
+    </div>`;
+  return { top, mark, below: triadPlusOne(chord) };
+}
+
+/** Under the arpeggio: the triad it grows from and the note on top, with a way to open that triad on the Triads tab. */
+function triadPlusOne(chord) {
+  const seventh = chord.tones.find((t) => t.role === "7");
+  return `<section class="plus" aria-label="Triad plus one">
+    <h2>Triad plus one</h2>
+    <div class="plus-line"><span>${chord.name} is ${/^[AEF]/.test(chord.triad.name) ? "an" : "a"} <b>${chord.triad.name}</b> triad with
+      ${formula([seventh])} on top.</span>
+      <button class="pill" data-act="openTriad" data-val="${chord.degree}">Show ${chord.triad.name} on Triads</button></div></section>`;
+}
+
 function soonTab(tab) {
   return {
     top: `<div class="placeholder"><h1>${tab.name}</h1><div>${tab.soon}</div><div class="sub" style="margin-top:10px">Coming in a later version.</div></div>`,
@@ -264,6 +309,8 @@ document.addEventListener("click", (event) => {
     case "set": state.stringSet = value; break;
     case "scaleGhosts": state.scaleGhosts = !state.scaleGhosts; break;
     case "chordTones": state.chordTones = !state.chordTones; break;
+    case "position": state.position = value; break;
+    case "openTriad": state.degree = Number(value); state.tab = "triads"; break;
     default: return;
   }
   render();
@@ -276,7 +323,7 @@ async function start() {
   try {
     const result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "fretwork", version: "0.2.0" },
+      appInfo: { name: "fretwork", version: "0.3.0" },
       appCapabilities: {},
     });
     notify("ui/notifications/initialized", {});
