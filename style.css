@@ -39,6 +39,9 @@
   --nut: oklch(0.94 0.02 90);
   --string: oklch(0.86 0.04 85);
   --inlay: oklch(0.92 0.02 90 / 0.6);
+  /* CAGED shape outlines, light on the wood in both themes. */
+  --shape-line: oklch(0.95 0.06 95);
+  --shape-fill: oklch(0.95 0.06 95 / 0.1);
 }
 
 * { box-sizing: border-box; }
@@ -119,4 +122,11 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .plus-line { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .plus-line small { color: var(--muted-fg); }
 
-@media (max-width: 720px) { .chords { grid-template-columns: repeat(4, 1fr); } }
+/* ---- CAGED: the five shapes and All five, and under the neck how they link up */
+.chords.shapes { grid-template-columns: repeat(6, 1fr); }
+.pill:disabled { opacity: 0.45; cursor: default; }
+.links { margin-top: 14px; display: grid; gap: 4px; }
+.links p { margin: 0; }
+.links .past { color: var(--muted-fg); }
+
+@media (max-width: 720px) { .chords { grid-template-columns: repeat(4, 1fr); } .chords.shapes { grid-template-columns: repeat(3, 1fr); } }

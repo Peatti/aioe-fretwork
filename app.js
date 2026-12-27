@@ -1,4 +1,4 @@
-// Fretwork: a tab per topic (Triads, Scales, Arpeggios, more to come), each with its controls above one shared neck, frets 0–12.
+// Fretwork: a tab per topic (Triads, Scales, Arpeggios, CAGED, more to come), each with its controls above one shared neck, frets 0–12.
 // theory.js does the music. This file speaks the host protocol of the apps spec (ui/initialize, then
 // ui/notifications/initialized, following the host's theme and style variables) and draws the screen. It keeps no
 // notes and asks for no brain branches: what you pick lives only while the app is open.
@@ -54,7 +54,7 @@ const TABS = [
   { id: "triads", name: "Triads", draw: triadsTab },
   { id: "scales", name: "Scales", draw: scalesTab },
   { id: "arpeggios", name: "Arpeggios", draw: arpeggiosTab },
-  { id: "caged", name: "CAGED", soon: "The five CAGED chord shapes for the key, and how they link up the neck." },
+  { id: "caged", name: "CAGED", draw: cagedTab },
   { id: "intervals", name: "Intervals", soon: "Pick a note and see every interval from it: where the 3rd, 5th or octave sits on each string." },
   { id: "progressions", name: "Progressions", soon: "Common progressions (I–IV–V, ii–V–I, I–V–vi–IV) in the key, stepping through each chord on the neck." },
   { id: "finder", name: "Note finder", soon: "A quiz: a note name appears and you tap every place it lives on the neck, against the clock." },
@@ -71,6 +71,7 @@ const state = {
   scaleGhosts: false, // Triads: show the key's other notes faintly
   chordTones: true, // Scales: colour the 3rd and 5th
   position: "all", // Arpeggios: "all" or a POSITIONS id; notes outside it go faint
+  shape: "all", // CAGED: "all" or a shape's letter
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
@@ -107,8 +108,9 @@ const chordButtons = (chords, describe) => `<div class="chords">${chords
 const labelSwitch = () => segmented("labels", state.labels, [["notes", "Note names"], ["intervals", "Intervals"]]);
 const formula = (notes) => notes.map((n) => `<b style="color:${FILL[n.role]}">${n.name}</b> <small>(${n.interval})</small>`).join(" · ");
 
-/** The neck as SVG, high e at the top. `mark(string, fret)` gives a dot to draw there, or null. */
-function neck(mark) {
+/** The neck as SVG, high e at the top. `mark(string, fret)` gives a dot to draw there, or null. `overlay`, if given, is
+ *  called with the neck's geometry and gives `{ under, over }`: markup drawn under the dots and over them. */
+function neck(mark, overlay) {
   const nut = 72, length = 900, gap = 30, top = 22, r = 12;
   const wire = (n) => nut + length * 2 * (1 - 2 ** (-n / 12)); // real fret spacing, fret 12 at the far end
   const mid = (f) => (f === 0 ? nut - 24 : (wire(f - 1) + wire(f)) / 2);
@@ -127,6 +129,8 @@ function neck(mark) {
     svg += `<text x="16" y="${y(s) + 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted-fg)">${string.name}</text>`;
   });
   for (let f = 0; f <= T.FRETS; f++) svg += `<text x="${mid(f)}" y="${hi + 22}" text-anchor="middle" font-size="12" fill="var(--muted-fg)">${f}</text>`;
+  const layers = overlay ? overlay({ mid, y, r, lo, hi }) : {};
+  svg += layers.under ?? "";
   for (let s = 0; s < T.STRINGS.length; s++) {
     for (let f = 0; f <= T.FRETS; f++) {
       const m = mark(s, f);
@@ -140,7 +144,7 @@ function neck(mark) {
       }
     }
   }
-  return svg + "</svg>";
+  return svg + (layers.over ?? "") + "</svg>";
 }
 
 // ---- The tabs. Each gives the markup above the neck and what to mark on it.
@@ -271,6 +275,81 @@ function triadPlusOne(chord) {
       <button class="pill" data-act="openTriad" data-val="${chord.degree}">Show ${chord.triad.name} on Triads</button></div></section>`;
 }
 
+/** Each CAGED shape's outline is dashed its own way, so neighbours can be told apart without colour, and tagged with
+ *  its letter. */
+const SHAPE_DASH = { C: "", A: "9 5", G: "2 5", E: "14 5 2 5", D: "5 5" };
+
+/** The outline around a shape's notes that fit on the neck: a box along each string it plays, joined into one
+ *  staircase, with its letter in a tag at a corner. Neighbouring shapes can share a corner (G and E both start on the
+ *  root on both E strings), so the tag takes the first corner clear of the tags in `taken`, and adds itself there. */
+function outline(shape, { mid, y, r, lo, hi }, taken) {
+  const pad = r + 4, half = (y(1) - y(0)) / 2;
+  const rows = [];
+  for (let s = 0; s < T.STRINGS.length; s++) {
+    const xs = shape.notes.filter((n) => n.string === s && n.fret <= T.FRETS).map((n) => mid(n.fret));
+    if (xs.length) rows.push({ top: y(s) - half, bottom: y(s) + half, left: Math.min(...xs) - pad, right: Math.max(...xs) + pad });
+  }
+  if (!rows.length) return { under: "", over: "" };
+  const first = rows[0], last = rows.at(-1);
+  const points = [...rows.flatMap((w) => [[w.right, w.top], [w.right, w.bottom]]), ...[...rows].reverse().flatMap((w) => [[w.left, w.bottom], [w.left, w.top]])];
+  const under = `<polygon class="shape-outline" data-shape="${shape.id}" points="${points.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}"
+    fill="var(--shape-fill)" stroke="var(--shape-line)" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="${SHAPE_DASH[shape.id]}"/>`;
+  const corners = [[first.left, lo], [first.right, lo], [last.left, hi + 4], [last.right, hi + 4]];
+  const [tx, ty] = corners.find(([x, cy]) => taken.every((t) => Math.abs(t[0] - x) >= 22 || Math.abs(t[1] - cy) >= 20)) ?? corners[0];
+  taken.push([tx, ty]);
+  const over = `<g class="shape-tag" data-shape="${shape.id}"><rect x="${(tx - 9).toFixed(1)}" y="${ty - 8}" width="18" height="16" rx="4" fill="var(--shape-line)"/>
+    <text x="${tx.toFixed(1)}" y="${ty + 4}" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--wood-2)">${shape.id}</text></g>`;
+  return { under, over };
+}
+
+function cagedTab() {
+  const { chord, shapes } = T.caged(state.key);
+  const index = shapes.findIndex((s) => s.id === state.shape);
+  const picked = shapes[index];
+  const label = (n) => (state.labels === "notes" ? n.name : n.interval);
+  const mark = (s, f) => {
+    const own = shown.flatMap((shape) => shape.notes).find((n) => n.string === s && n.fret === f);
+    if (own) return { role: own.role, label: label(own) };
+    const tone = chord.tones.find((t) => t.pitch === T.pitchAt(s, f));
+    return tone ? { role: tone.role, label: label(tone), faint: true } : null;
+  };
+  const shown = picked ? [picked] : shapes;
+  const overlay = (geometry) => {
+    const taken = [];
+    const drawn = shown.map((shape) => outline(shape, geometry, taken));
+    return { under: drawn.map((d) => d.under).join(""), over: drawn.map((d) => d.over).join("") };
+  };
+  const prev = picked ? shapes[index - 1] : shapes.at(-1);
+  const next = picked ? shapes[index + 1] : shapes[0];
+  const step = (shape, name, face) => `<button class="pill" data-act="shape" ${shape ? `data-val="${shape.id}" aria-label="${name}: the ${shape.id} shape"` : "disabled"}>${face}</button>`;
+  const top = `
+    <div class="head"><div><h1>CAGED shapes of ${chord.name} major</h1>
+      <div class="sub">${picked ? `The ${picked.id} shape, from fret ${picked.start}, with the chord's other notes faint` : "The five movable shapes of the chord, and how they link up the neck"}</div></div>
+      ${legend(["R", 3, 5])}</div>
+    <div class="controls">
+      ${keyRow("major")}
+    </div>
+    <div class="chords shapes">${shapes
+      .map((s) => `<button class="chord" data-act="shape" data-val="${s.id}" ${pressed(s === picked)}>
+        <small>from fret ${s.start}</small><b>${s.id} shape</b><small>${s.missing.length ? "runs past 12" : "&nbsp;"}</small></button>`)
+      .join("")}<button class="chord" data-act="shape" data-val="all" ${pressed(!picked)}><small>${chord.name} major</small><b>All five</b><small>&nbsp;</small></button></div>
+    <div class="toolbar">
+      <div class="formula">${chord.name} = ${formula(chord.tones)}</div>
+      <div class="row">
+        ${labelSwitch()}
+        <span class="row" role="group" aria-label="Walk the shapes up the neck">${step(prev, "Previous", "← Previous")}${step(next, "Next", "Next →")}</span>
+      </div>
+    </div>`;
+  return { top, mark, overlay, below: cagedNotes(shapes, picked, shown) };
+}
+
+/** Under the neck: what the picked shape shares with the next (or every link, for all five), and any notes past fret 12. */
+function cagedNotes(shapes, picked, shown) {
+  const lines = picked ? [T.cagedLink(shapes, shapes.indexOf(picked))] : shapes.slice(0, -1).map((_, i) => T.cagedLink(shapes, i));
+  const off = shown.map(T.cagedPast).filter(Boolean);
+  return `<section class="links" aria-label="How the shapes link up" aria-live="polite">${[...lines.map((l) => `<p>${l}</p>`), ...off.map((l) => `<p class="past">${l}</p>`)].join("")}</section>`;
+}
+
 function soonTab(tab) {
   return {
     top: `<div class="placeholder"><h1>${tab.name}</h1><div>${tab.soon}</div><div class="sub" style="margin-top:10px">Coming in a later version.</div></div>`,
@@ -291,7 +370,7 @@ function render() {
   // A hidden layer still takes up room (style.css), so it holds the cell's height, but it can't be seen, clicked or focused.
   $("stack").innerHTML = views.map((v) => `<div class="layer" ${v.id === state.tab ? "" : "hidden inert"}>${v.top}</div>`).join("");
   const view = views.find((v) => v.id === state.tab);
-  $("neck").innerHTML = neck(view.mark);
+  $("neck").innerHTML = neck(view.mark, view.overlay);
   $("below").innerHTML = view.below ?? "";
 }
 
@@ -311,6 +390,7 @@ document.addEventListener("click", (event) => {
     case "chordTones": state.chordTones = !state.chordTones; break;
     case "position": state.position = value; break;
     case "openTriad": state.degree = Number(value); state.tab = "triads"; break;
+    case "shape": state.shape = value; break;
     default: return;
   }
   render();
@@ -323,7 +403,7 @@ async function start() {
   try {
     const result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "fretwork", version: "0.3.0" },
+      appInfo: { name: "fretwork", version: "0.4.0" },
       appCapabilities: {},
     });
     notify("ui/notifications/initialized", {});
