@@ -193,6 +193,11 @@
     return STRINGS[string].open + fret;
   }
 
+  /** The lowest fret on a string with a pitch class: 0 to 11. */
+  function lowestFret(string, pitch) {
+    return mod12(pitch - STRINGS[string].open);
+  }
+
   /** Every place on the neck with the note an interval above the place `string`, `fret`: `{ string, fret, exact }`.
    *  `exact` when the place is exactly that interval above; the same note in another octave isn't. */
   function intervalPlaces(string, fret, id) {
@@ -216,19 +221,21 @@
   }
 
   /** Where an interval above the place `string`, `fret` sits on the same string and on the next string up.
-   *  `same` and `next` are `{ string, fret, onNeck }`, with `offset` (frets higher) on `next`; `next` is null on the high e. */
+   *  `same` and `next` are `{ string, fret, onNeck }`. `next` also has `offset` (frets higher) and `third`, true when the
+   *  two strings are a major 3rd apart (G to B) rather than a 4th; it is null on the high e. */
   function intervalShape(string, fret, id) {
     const { semis } = intervalDef(id);
     const onNeck = (f) => f >= 0 && f <= FRETS;
     const same = { string, fret: fret + semis, onNeck: onNeck(fret + semis) };
     const offset = nextStringOffset(string, semis);
-    const next = offset === null ? null : { string: string - 1, offset, fret: fret + offset, onNeck: onNeck(fret + offset) };
+    const next = offset === null ? null
+      : { string: string - 1, offset, fret: fret + offset, onNeck: onNeck(fret + offset), third: semis - offset === 4 };
     return { same, next };
   }
 
   const FretworkTheory = {
     PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, pitchAt, noteName,
-    intervals, intervalBetween, midiAt, intervalPlaces, nextStringOffset, intervalShape,
+    intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;

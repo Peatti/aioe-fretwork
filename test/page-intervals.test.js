@@ -83,6 +83,7 @@ test("the Intervals tab: tap a note and see every interval from it", { skip, tim
     assert.equal(all.length, 6 * 13, "every place has a dot");
     assert.deepEqual([...new Set(all.map((d) => d.label))].sort(), ["2", "3", "4", "5", "6", "7", "R", "♭2", "♭3", "♭5", "♭6", "♭7"]);
     assert.equal(await layer.locator('[data-act="labels"]').first().isDisabled(), true, "All always shows intervals");
+    assert.equal(await layer.locator('[data-act="labels"][data-val="intervals"]').getAttribute("aria-pressed"), "true", "and says so");
     assert.equal(await frame.locator("#below tbody tr").count(), 12, "the shape of every interval");
 
     // Pick by tap: the C on the A string, fret 3, then the perfect 5th.
@@ -137,6 +138,7 @@ test("the Intervals tab: tap a note and see every interval from it", { skip, tim
 
     // By keyboard: the neck is one Tab stop, the arrow keys move, Enter picks, and the focus stays put after the redraw.
     assert.equal(await frame.locator('#neck .place[tabindex="0"]').count(), 1, "one Tab stop");
+    assert.equal(await frame.locator('#neck .place[tabindex="0"]').getAttribute("data-val"), "5,9", "at the starting note the Key row picked");
     await layer.locator('[data-act="interval"][data-val="8"]').focus();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
@@ -165,9 +167,17 @@ test("the Intervals tab: tap a note and see every interval from it", { skip, tim
     assert.notEqual(await frame.locator("#neck .place").first().evaluate((el) => getComputedStyle(el).touchAction), "none");
     await neck.scrollIntoViewIfNeeded();
     const box = await neck.boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(300, 0);
+    // A finger swiping left across the places, as Chromium gets it from a touchscreen.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const x = Math.round(box.x + box.width * 0.75), y = Math.round(box.y + box.height / 2);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let n = 1; n <= 10; n++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - n * 25, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await frame.waitForFunction(() => document.getElementById("neck").scrollLeft > 0);
+    await frame.getByRole("heading", { name: "Minor 3rd from D" }).waitFor();
+    assert.equal(await frame.locator('#neck .place[tabindex="0"]').getAttribute("data-val"), "4,5", "a swipe picks nothing");
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await frame.getByRole("button", { name: /^B string, fret 1, C(,|$)/ }).click();
     await frame.getByRole("heading", { name: "Minor 3rd from C" }).waitFor();
     await page.setViewportSize({ width: 1200, height: 900 });

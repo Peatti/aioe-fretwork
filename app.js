@@ -72,7 +72,7 @@ const state = {
   chordTones: true, // Scales: colour the 3rd and 5th
   start: null, // Intervals: the starting place { s, f }, or null for the key's lowest place on the low E string
   interval: "all", // Intervals: "all" or an INTERVALS id
-  focus: { s: 5, f: 0 }, // The place on a tappable neck that takes the keyboard's focus
+  focus: null, // The place { s, f } on a tappable neck that takes the keyboard's focus, or null for the tab's own choice
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
@@ -101,16 +101,21 @@ function segmented(act, current, options, disabled = false) {
   return `<span class="seg">${options.map(([value, text]) => `<button data-act="${act}" data-val="${value}" ${pressed(value === current)}${disabled ? " disabled" : ""}>${text}</button>`).join("")}</span>`;
 }
 
-const labelSwitch = (disabled) => segmented("labels", state.labels, [["notes", "Note names"], ["intervals", "Intervals"]], disabled);
+/** The note names / intervals switch; `locked`, if given, is shown pressed instead, and the switch can't be changed. */
+const labelSwitch = (locked) => segmented("labels", locked ?? state.labels, [["notes", "Note names"], ["intervals", "Intervals"]], locked !== undefined);
 const formula = (notes) => notes.map((n) => `<b style="color:${FILL[n.role]}">${n.name}</b> <small>(${n.interval})</small>`).join(" · ");
 
 /** How a string is spoken: "A string", or "high e string" and "low E string" for the two Es. */
 const stringName = (s) => (s === 0 ? "high e string" : s === T.STRINGS.length - 1 ? "low E string" : `${T.STRINGS[s].name} string`);
 
+/** How a place is spoken: "A string, fret 3", or "low E string, open". */
+const placeName = (s, f) => `${stringName(s)}, ${f === 0 ? "open" : `fret ${f}`}`;
+
 /** The neck as SVG, high e at the top. `mark(string, fret)` gives a dot to draw there, or null: `{ role, label }`, and
  *  `faint`, `ghost`, `ring` (circled, as a starting note is) or `say` (what to add to the place's spoken name).
- *  `tap`, if a tab gives one, makes every place a button: `{ pick(string, fret), name(string, fret) }`, where `name`
- *  is the note's name to speak, or null to leave it out. The neck is then one Tab stop, and the arrow keys move. */
+ *  `tap`, if a tab gives one, makes every place a button: `{ pick(string, fret), name(string, fret), home }`, where
+ *  `name` is the note's name to speak, or null to leave it out, and `home` ({ s, f }) takes the focus until a place
+ *  has had it. The neck is then one Tab stop, and the arrow keys move. */
 function neck(mark, tap) {
   const nut = 72, length = 900, gap = 30, top = 22, r = 12;
   const wire = (n) => nut + length * 2 * (1 - 2 ** (-n / 12)); // real fret spacing, fret 12 at the far end
@@ -119,7 +124,7 @@ function neck(mark, tap) {
   const lo = top - 13, hi = top + 5 * gap + 13, end = wire(T.FRETS);
   const inlay = (x, cy) => `<circle cx="${x}" cy="${cy}" r="4.5" fill="var(--inlay)"/>`;
   const role = tap
-    ? 'role="group" aria-label="Guitar neck, open strings to fret 12. Arrow keys move between places; Enter or Space picks one."'
+    ? `role="group" aria-label="Guitar neck, open strings to fret ${T.FRETS}. Arrow keys move between places; Enter or Space picks one."`
     : `role="img" aria-label="Guitar neck, open strings to fret ${T.FRETS}"`;
   let svg = `<svg viewBox="0 0 1000 ${hi + 40}" ${role}>
     <defs><linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--wood-1)"/><stop offset="1" stop-color="var(--wood-2)"/></linearGradient></defs>
@@ -149,13 +154,14 @@ function neck(mark, tap) {
     }
   }
   if (tap) {
+    const focus = state.focus ?? tap.home;
     // Each place's tap area fills the space between its frets and strings; the open strings' runs from the names to the nut.
     for (let s = 0; s < T.STRINGS.length; s++) {
       for (let f = 0; f <= T.FRETS; f++) {
         const left = f === 0 ? 30 : wire(f - 1), right = wire(f);
         const name = tap.name(s, f), m = marks[s][f];
-        const spoken = [stringName(s), f === 0 ? "open" : `fret ${f}`, name, m?.say].filter(Boolean).join(", ");
-        const focused = state.focus.s === s && state.focus.f === f;
+        const spoken = [placeName(s, f), name, m?.say].filter(Boolean).join(", ");
+        const focused = focus.s === s && focus.f === f;
         svg += `<rect class="place" data-act="place" data-val="${s},${f}" role="button" tabindex="${focused ? 0 : -1}" aria-label="${spoken}"
           x="${left}" y="${y(s) - gap / 2}" width="${right - left}" height="${gap}" rx="5"/>`;
       }
@@ -265,7 +271,8 @@ const withArticle = (name) => (/^[aeiou]/.test(name) ? "an " : "a ") + name;
 /** The starting place: the one tapped, or the key's lowest place on the low E string. */
 function startPlace() {
   if (state.start && T.pitchAt(state.start.s, state.start.f) === state.key) return state.start;
-  return { s: T.STRINGS.length - 1, f: ((state.key - T.pitchAt(T.STRINGS.length - 1, 0)) % 12 + 12) % 12 };
+  const low = T.STRINGS.length - 1;
+  return { s: low, f: T.lowestFret(low, state.key) };
 }
 
 function intervalsTab() {
@@ -273,7 +280,7 @@ function intervalsTab() {
   const root = T.keyName(state.key, "major");
   const all = T.intervals(state.key);
   const picked = all.find((i) => i.id === state.interval);
-  const named = (pitch) => (pitch === state.key ? { id: "R", short: "R", name: "root", note: root } : all.find((i) => i.pitch === pitch));
+  const named = (pitch) => (pitch === state.key ? { ...T.intervalBetween(pitch, pitch), note: root } : all.find((i) => i.pitch === pitch));
   const isStart = (s, f) => s === start.s && f === start.f;
   const startMark = { role: "R", label: state.labels === "notes" && picked ? root : "R", ring: true, say: "starting note" };
   let mark;
@@ -298,12 +305,12 @@ function intervalsTab() {
   const tap = {
     pick: (s, f) => { state.key = T.pitchAt(s, f); state.start = { s, f }; },
     name: (s, f) => named(T.pitchAt(s, f)).note,
+    home: start,
   };
-  const where = `${stringName(start.s)}, ${start.f === 0 ? "open" : `fret ${start.f}`}`;
   const roles = [["R", "Root"], [3, "3rds"], [5, "Perfect 5th"], ["other", "Other intervals"]];
   const top = `
     <div class="head"><div><h1>${picked ? `${picked.name[0].toUpperCase()}${picked.name.slice(1)} from ${root}` : `Intervals from ${root}`}</h1>
-      <div class="sub">From the ${root} on the ${where}. Tap any place on the neck to start from it.</div></div>
+      <div class="sub">From the ${root} on the ${placeName(start.s, start.f)}. Tap any place on the neck to start from it.</div></div>
       ${legend(picked ? roles.filter(([r]) => r === "R" || r === intervalRole(picked.id)) : roles)}</div>
     <div class="controls">
       ${keyRow("major")}
@@ -317,7 +324,7 @@ function intervalsTab() {
       <div class="formula">${picked
         ? `<b style="color:${FILL.R}">${root}</b> to <b style="color:${FILL[intervalRole(picked.id)]}">${picked.note}</b> = ${picked.name} <small>(${picked.short})</small>. Solid: exactly ${withArticle(picked.name)} above. Faint: ${picked.note} in another octave.`
         : `Every place labelled with its interval from <b style="color:${FILL.R}">${root}</b>`}</div>
-      <div class="row">${labelSwitch(!picked)}</div>
+      <div class="row">${labelSwitch(picked ? undefined : "intervals")}</div>
     </div>`;
   return { top, mark, tap, below: intervalShapes(start, root, picked ? [picked] : all) };
 }
@@ -328,6 +335,7 @@ function intervalShapes(start, root, list) {
   const place = (p) => (p.fret === 0 ? "the open string" : `fret ${p.fret}`);
   const gToB = "G to B is a major 3rd, not a 4th, so one fret more than on the other strings";
   const one = list.length === 1;
+  const thirdApart = T.intervalShape(start.s, start.f, list[0].id).next?.third;
   const rows = list.map((i) => {
     const { same, next } = T.intervalShape(start.s, start.f, i.id);
     const sameText = same.onNeck
@@ -337,7 +345,7 @@ function intervalShapes(start, root, list) {
     if (!next) nextText = "There is no higher string than the high e.";
     else {
       const move = next.offset === 0 ? "at the same fret" : `${frets(Math.abs(next.offset))} ${next.offset > 0 ? "higher" : "lower"}`;
-      const why = one && next.string === 1 ? ` (${gToB})` : "";
+      const why = one && next.third ? ` (${gToB})` : "";
       nextText = next.onNeck
         ? `One string up, on the ${stringName(next.string)}: ${move}, at ${place(next)}${why}.`
         : `One string up, on the ${stringName(next.string)}: ${move}${why}, but fret ${next.fret} is off the neck.`;
@@ -346,10 +354,10 @@ function intervalShapes(start, root, list) {
   });
   return `<section class="shape" aria-label="The shape">
     <div class="progs-head"><h2>The shape</h2>
-      <div class="sub">How to reach ${one ? withArticle(list[0].name) : "each interval"} from the ${root} on the ${stringName(start.s)}, ${start.f === 0 ? "open" : `fret ${start.f}`}.</div></div>
+      <div class="sub">How to reach ${one ? withArticle(list[0].name) : "each interval"} from the ${root} on the ${placeName(start.s, start.f)}.</div></div>
     <table><thead><tr><th scope="col">Interval</th><th scope="col">Same string</th><th scope="col">Next string up</th></tr></thead>
       <tbody>${rows.join("")}</tbody></table>
-    ${!one && start.s === 2 ? `<p class="sub">From the G string to the B string: ${gToB}.</p>` : ""}</section>`;
+    ${!one && thirdApart ? `<p class="sub">From the G string to the B string: ${gToB}.</p>` : ""}</section>`;
 }
 
 function soonTab(tab) {
@@ -376,12 +384,15 @@ function render() {
   const hadFocus = document.activeElement?.classList?.contains("place");
   pick = view.tap?.pick ?? null;
   $("neck").innerHTML = neck(view.mark, view.tap);
-  if (hadFocus) placeAt(state.focus)?.focus({ preventScroll: true });
+  if (hadFocus && state.focus) placeAt(state.focus)?.focus({ preventScroll: true });
   $("below").innerHTML = view.below ?? "";
 }
 
 /** What a tap on the neck does on the tab shown, or null if it does nothing there. */
 let pick = null;
+
+/** A place's "string,fret" from its data-val, as numbers. */
+const placeOf = (el) => el.dataset.val.split(",").map(Number);
 
 const placeAt = ({ s, f }) => document.querySelector(`#neck .place[data-val="${s},${f}"]`);
 
@@ -397,7 +408,7 @@ function pickPlace(s, f) {
 document.addEventListener("keydown", (event) => {
   const el = event.target.closest?.(".place");
   if (!el) return;
-  const [s, f] = el.dataset.val.split(",").map(Number);
+  const [s, f] = placeOf(el);
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
     pickPlace(s, f);
@@ -420,7 +431,7 @@ document.addEventListener("click", (event) => {
   const value = el.dataset.val;
   switch (el.dataset.act) {
     case "tab": state.tab = value; break;
-    case "key": state.key = Number(value); state.start = null; break;
+    case "key": state.key = Number(value); state.start = null; state.focus = null; break;
     case "mode": state.mode = value; break;
     case "degree": state.degree = Number(value); break;
     case "scale": state.scale = value; break;
@@ -430,8 +441,7 @@ document.addEventListener("click", (event) => {
     case "chordTones": state.chordTones = !state.chordTones; break;
     case "interval": state.interval = value; break;
     case "place": {
-      const [s, f] = value.split(",").map(Number);
-      pickPlace(s, f);
+      pickPlace(...placeOf(el));
       return;
     }
     default: return;

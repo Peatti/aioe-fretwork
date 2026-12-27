@@ -146,9 +146,16 @@ test("the next-string offset for every interval, on 4th pairs and on G to B", ()
 });
 
 test("an interval's shape: the same string and the next string up, and when it's off the neck", () => {
-  assert.deepEqual(T.intervalShape(4, 3, "5"), { same: { string: 4, fret: 10, onNeck: true }, next: { string: 3, offset: 2, fret: 5, onNeck: true } });
-  assert.deepEqual(T.intervalShape(2, 5, "5").next, { string: 1, offset: 3, fret: 8, onNeck: true });
+  assert.deepEqual(T.intervalShape(4, 3, "5"), { same: { string: 4, fret: 10, onNeck: true }, next: { string: 3, offset: 2, fret: 5, onNeck: true, third: false } });
+  assert.deepEqual(T.intervalShape(2, 5, "5").next, { string: 1, offset: 3, fret: 8, onNeck: true, third: true }, "G to B is a major 3rd");
   assert.equal(T.intervalShape(5, 8, "5").same.onNeck, false);
   assert.equal(T.intervalShape(5, 1, "b2").next.onNeck, false);
   assert.equal(T.intervalShape(0, 3, "5").next, null);
+});
+
+test("a note's lowest fret on a string", () => {
+  assert.equal(T.lowestFret(5, 0), 8, "C on the low E string");
+  assert.equal(T.lowestFret(5, 4), 0, "E is the open low E");
+  assert.equal(T.lowestFret(5, 3), 11, "E♭ is a fret below the octave");
+  assert.equal(T.lowestFret(1, 0), 1, "C on the B string");
 });
