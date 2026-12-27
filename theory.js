@@ -1,4 +1,4 @@
-// The music theory behind Fretwork: scales, triads, seventh chords and the notes on the neck, spelled the way a musician would.
+// The music theory behind Fretwork: scales, triads, seventh chords, CAGED shapes, intervals and the notes on the neck, spelled the way a musician would.
 // No screen or protocol here, so it can be tested on its own (test/theory.test.js). Pitches are pitch classes,
 // 0 = C to 11 = B. Notes are spelled from their degree: the 3rd of a scale always takes the letter two up from the root.
 (function (root) {
@@ -253,9 +253,93 @@
     return `The ${shape.id} shape runs past the ${FRETS}th fret: ${places(missing)} ${missing.length > 1 ? "aren't" : "isn't"} drawn.`;
   }
 
+  /** The intervals within an octave, from a starting note: `letters` is how many letters up the note is spelled. */
+  const INTERVALS = [
+    { id: "b2", short: "♭2", name: "minor 2nd", semis: 1, letters: 1 },
+    { id: "2", short: "2", name: "major 2nd", semis: 2, letters: 1 },
+    { id: "b3", short: "♭3", name: "minor 3rd", semis: 3, letters: 2 },
+    { id: "3", short: "3", name: "major 3rd", semis: 4, letters: 2 },
+    { id: "4", short: "4", name: "perfect 4th", semis: 5, letters: 3 },
+    { id: "b5", short: "♭5", name: "tritone", semis: 6, letters: 4 },
+    { id: "5", short: "5", name: "perfect 5th", semis: 7, letters: 4 },
+    { id: "b6", short: "♭6", name: "minor 6th", semis: 8, letters: 5 },
+    { id: "6", short: "6", name: "major 6th", semis: 9, letters: 5 },
+    { id: "b7", short: "♭7", name: "minor 7th", semis: 10, letters: 6 },
+    { id: "7", short: "7", name: "major 7th", semis: 11, letters: 6 },
+    { id: "8", short: "8", name: "octave", semis: 12, letters: 7 },
+  ];
+
+  function intervalDef(id) {
+    const def = INTERVALS.find((i) => i.id === id);
+    if (!def) throw new Error(`no interval "${id}"`);
+    return def;
+  }
+
+  /** Every interval from a starting note, spelled from it (the start spelled as its major key is):
+   *  `{ id, short, name, semis, pitch, note }`. The ♭3 of D♭ is F♭. */
+  function intervals(pitch) {
+    const letter = LETTERS.indexOf(keyName(pitch, "major")[0]);
+    return INTERVALS.map((i) => {
+      const p = mod12(pitch + i.semis);
+      return { ...i, pitch: p, note: spell((letter + i.letters) % 7, p) };
+    });
+  }
+
+  /** The interval from one pitch class up to another, within the octave: the root (`id` "R") or an INTERVALS entry. */
+  function intervalBetween(from, to) {
+    const semis = mod12(to - from);
+    return semis === 0 ? { id: "R", short: "R", name: "root", semis: 0 } : INTERVALS.find((i) => i.semis === semis);
+  }
+
+  /** How high a place sounds, as a MIDI note number, so places an octave apart can be told apart. */
+  function midiAt(string, fret) {
+    return STRINGS[string].open + fret;
+  }
+
+  /** The lowest fret on a string with a pitch class: 0 to 11. */
+  function lowestFret(string, pitch) {
+    return mod12(pitch - STRINGS[string].open);
+  }
+
+  /** Every place on the neck with the note an interval above the place `string`, `fret`: `{ string, fret, exact }`.
+   *  `exact` when the place is exactly that interval above; the same note in another octave isn't. */
+  function intervalPlaces(string, fret, id) {
+    const def = intervalDef(id);
+    const target = midiAt(string, fret) + def.semis;
+    const places = [];
+    for (let s = 0; s < STRINGS.length; s++) {
+      for (let f = 0; f <= FRETS; f++) {
+        if (s === string && f === fret) continue;
+        if (mod12(midiAt(s, f) - target) === 0) places.push({ string: s, fret: f, exact: midiAt(s, f) === target });
+      }
+    }
+    return places;
+  }
+
+  /** How many frets higher (or lower, if negative) an interval sits on the next string up from `string`, or null if
+   *  `string` is the high e. Strings are tuned a 4th apart, but the G and B strings a major 3rd. */
+  function nextStringOffset(string, semis) {
+    if (string === 0) return null;
+    return semis - (STRINGS[string - 1].open - STRINGS[string].open);
+  }
+
+  /** Where an interval above the place `string`, `fret` sits on the same string and on the next string up.
+   *  `same` and `next` are `{ string, fret, onNeck }`. `next` also has `offset` (frets higher) and `third`, true when the
+   *  two strings are a major 3rd apart (G to B) rather than a 4th; it is null on the high e. */
+  function intervalShape(string, fret, id) {
+    const { semis } = intervalDef(id);
+    const onNeck = (f) => f >= 0 && f <= FRETS;
+    const same = { string, fret: fret + semis, onNeck: onNeck(fret + semis) };
+    const offset = nextStringOffset(string, semis);
+    const next = offset === null ? null
+      : { string: string - 1, offset, fret: fret + offset, onNeck: onNeck(fret + offset), third: semis - offset === 4 };
+    return { same, next };
+  }
+
   const FretworkTheory = {
-    POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, sevenths, pitchAt, noteName,
+    POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
+    intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
