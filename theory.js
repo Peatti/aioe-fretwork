@@ -150,7 +150,65 @@
     return (notes.some((n) => n.name.includes("♭")) ? FLATS : SHARPS)[pitch];
   }
 
-  const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, pitchAt, noteName };
+  /** The five movable major chord shapes of the CAGED system, as open chords: frets from the low E string to the high e,
+   *  null for a string not played. `root` is the open chord's pitch; moving every fret up by the same amount, 0 to 11,
+   *  takes the shape to any key. */
+  const CAGED_SHAPES = [
+    { id: "C", root: 0, frets: [null, 3, 2, 0, 1, 0] },
+    { id: "A", root: 9, frets: [null, 0, 2, 2, 2, 0] },
+    { id: "G", root: 7, frets: [3, 2, 0, 0, 0, 3] },
+    { id: "E", root: 4, frets: [0, 2, 2, 1, 0, 0] },
+    { id: "D", root: 2, frets: [null, null, 0, 2, 3, 2] },
+  ];
+
+  /** A string's name in a sentence: the two E strings are told apart as low and high. */
+  function stringName(string) {
+    return string === 0 ? "high e" : string === 5 ? "low E" : STRINGS[string].name;
+  }
+
+  /** The five CAGED shapes of the major chord on `pitch`, in the order they come up the neck:
+   *  `{ chord, shapes: [{ id, start, notes, missing }] }`. Each note is `{ string, fret, pitch, name, role, interval }`,
+   *  string 0 being the high e; `start` is the shape's lowest fret; `missing` lists the notes past fret FRETS, which
+   *  are also in `notes` but can't be drawn on the neck. */
+  function caged(pitch) {
+    const chord = triads(pitch, "major")[0];
+    const shapes = CAGED_SHAPES.map((shape) => {
+      const shift = mod12(pitch - shape.root);
+      const notes = [];
+      shape.frets.forEach((open, i) => {
+        if (open === null) return;
+        const string = STRINGS.length - 1 - i, fret = open + shift;
+        const tone = chord.tones.find((t) => t.pitch === pitchAt(string, fret));
+        notes.push({ string, fret, pitch: tone.pitch, name: tone.name, role: tone.role, interval: tone.interval });
+      });
+      notes.sort((a, b) => a.string - b.string);
+      return { id: shape.id, start: Math.min(...notes.map((n) => n.fret)), notes, missing: notes.filter((n) => n.fret > FRETS) };
+    });
+    shapes.sort((a, b) => a.start - b.start);
+    return { chord, shapes };
+  }
+
+  /** The notes two shapes share: the same string and fret in both, from the low E up. */
+  function sharedNotes(a, b) {
+    return a.notes.filter((n) => b.notes.some((m) => m.string === n.string && m.fret === n.fret)).reverse();
+  }
+
+  const where = (n) => `the ${n.name} on the ${stringName(n.string)} string, fret ${n.fret}`;
+
+  /** One sentence naming what shape `i` of `shapes` (from caged()) shares with the next one up the neck. The highest
+   *  shape says where the first comes round again, an octave up. */
+  function cagedLink(shapes, i) {
+    const a = shapes[i], b = shapes[i + 1];
+    if (!b) return `The ${a.id} shape is the highest of the five: after it the ${shapes[0].id} shape comes round again, an octave up from fret ${shapes[0].start + 12}.`;
+    const shared = sharedNotes(a, b);
+    const pair = `The ${a.id} shape and the ${b.id} shape`;
+    if (shared.length === 0) return `${pair} share no notes.`;
+    if (shared.length === 1) return `${pair} share ${where(shared[0])}.`;
+    const list = shared.map(where);
+    return `${pair} share ${["two", "three", "four"][shared.length - 2] ?? shared.length} notes: ${list.slice(0, -1).join("; ")}; and ${list.at(-1)}.`;
+  }
+
+  const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, CAGED_SHAPES, flavourOf, keyName, scale, triads, pitchAt, noteName, stringName, caged, sharedNotes, cagedLink };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
 })(typeof globalThis === "object" ? globalThis : this);

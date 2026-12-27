@@ -4,7 +4,8 @@ An app for the [AIOE](https://github.com/Peatti/aioe) that teaches the guitar ne
 
 - **Triads**: the seven chords of a major or minor key. Pick one and every root, third and fifth of it lights up on the neck. Show note names or intervals, narrow it to three neighbouring strings (1–3, 2–4, 3–5, 4–6) to practise one group at a time, or show the key's other notes faintly. Under the neck are common progressions for the key (the three-chord trick, the pop progression, 2–5–1, the 12-bar blues and more) as Nashville numbers with the chords they are in that key; tap a chord to show it on the neck.
 - **Scales**: major, natural minor, the pentatonics, blues, harmonic and melodic minor, and the modes. Show note names or intervals, and colour the 3rd and 5th to see the chord inside the scale. The blues scale's ♭5 is marked as the blue note.
-- **Coming later**: Arpeggios, CAGED, Intervals, Progressions and Note finder, shown as tabs marked "soon".
+- **CAGED**: the five movable shapes of the key's major chord (C, A, G, E and D), in the order they come up the neck, each with the fret it starts on. Pick one and its notes are solid inside an outline, with the chord's other notes faint; pick **All five** to see every shape outlined and tagged with its letter, so the overlaps show. **Previous** and **Next** walk up the neck a shape at a time, and the line under the neck names the notes each shape shares with the next. Where a shape runs past the 12th fret, the notes that fit are drawn and the line says which are missing.
+- **Coming later**: Arpeggios, Intervals, Progressions and Note finder, shown as tabs marked "soon".
 
 The key carries across tabs, and the neck stays in the same place on every tab. Notes are spelled the way a musician would write them, so F♯ major has an E♯ and E♭ minor has a C♭.
 
@@ -20,9 +21,9 @@ In the AIOE's shell, open **Apps**, give this repository's URL, `https://github.
 |------|------------|
 | `app.yaml` | The manifest. |
 | `index.html`, `app.js`, `style.css` | The app. `app.js` speaks the host protocol and draws the tabs and the neck. It follows the AIOE's light or dark theme and colours. |
-| `theory.js` | The music: scales, triads, the notes on each string and how to spell them. No protocol or screen, so it can be tested on its own. |
+| `theory.js` | The music: scales, triads, the CAGED shapes, the notes on each string and how to spell them. No protocol or screen, so it can be tested on its own. |
 | `fonts/` | Figtree, the AIOE's font, shipped with the app since it can load nothing from elsewhere ([SIL Open Font License](fonts/OFL.txt)). |
-| `test/` | Tests for `theory.js`: `npm test` (Node 22 or later, nothing to install). |
+| `test/` | Tests for `theory.js`, and a page test that opens the app in the AIOE test kit's fake host: `npm test` (Node 22 or later, nothing to install; the page test needs an AIOE checkout and Node 24, and is skipped without them). |
 
 ## Checking it against the spec
 

@@ -99,3 +99,91 @@ test("common progressions, by degree, for major and minor keys", () => {
     assert.ok(p.degrees.every((d) => Number.isInteger(d) && d >= 0 && d < 7), `${p.id} names only degrees 0–6`);
   }
 });
+
+// ---- CAGED
+
+/** A shape's frets from the low E string to the high e, x for a string not played, as the issue writes them. */
+const frets = (shape) => [5, 4, 3, 2, 1, 0].map((s) => shape.notes.find((n) => n.string === s)?.fret ?? "x").join(" ");
+
+test("CAGED in C: the five shapes moved up the neck, in order", () => {
+  const { chord, shapes } = T.caged(0);
+  assert.equal(chord.name, "C");
+  assert.deepEqual(shapes.map((s) => [s.id, s.start, frets(s)]), [
+    ["C", 0, "x 3 2 0 1 0"],
+    ["A", 3, "x 3 5 5 5 3"],
+    ["G", 5, "8 7 5 5 5 8"],
+    ["E", 8, "8 10 10 9 8 8"],
+    ["D", 10, "x x 10 12 13 12"],
+  ]);
+});
+
+test("CAGED in all 12 keys: every note is the chord's root, 3rd or 5th, spelled as the key spells it", () => {
+  for (let key = 0; key < 12; key++) {
+    const { chord, shapes } = T.caged(key);
+    assert.equal(chord.name, T.keyName(key, "major"));
+    assert.equal(shapes.length, 5);
+    for (const shape of shapes) {
+      assert.ok(shape.notes.some((n) => n.role === "R") && shape.notes.some((n) => n.role === "3") && shape.notes.some((n) => n.role === "5"), `${shape.id} in ${chord.name} has all three`);
+      for (const n of shape.notes) {
+        const tone = chord.tones.find((t) => t.pitch === T.pitchAt(n.string, n.fret));
+        assert.ok(tone, `${shape.id} in ${chord.name}: string ${n.string}, fret ${n.fret} is in the chord`);
+        assert.deepEqual([n.name, n.role, n.interval], [tone.name, tone.role, tone.interval]);
+      }
+    }
+  }
+  // F♯ major's E shape at fret 2 (2 4 4 3 2 2), high e first: an A♯, never a B♭.
+  assert.deepEqual(T.caged(6).shapes[0].notes.map((n) => n.name), ["F♯", "C♯", "A♯", "F♯", "C♯", "F♯"]);
+});
+
+test("CAGED in all 12 keys: the five come up the neck in C–A–G–E–D order, from the lowest", () => {
+  const cycle = "CAGEDCAGED";
+  for (let key = 0; key < 12; key++) {
+    const { shapes } = T.caged(key);
+    const order = shapes.map((s) => s.id).join("");
+    assert.ok(cycle.includes(order), `${T.keyName(key, "major")}: ${order}`);
+    assert.ok(shapes[0].start <= 2, `${T.keyName(key, "major")} starts near the nut`);
+    for (let i = 1; i < 5; i++) assert.ok(shapes[i].start > shapes[i - 1].start);
+  }
+  assert.equal(T.caged(7).shapes.map((s) => s.id).join(""), "GEDCA");
+  assert.equal(T.caged(4).shapes.map((s) => s.id).join(""), "EDCAG");
+});
+
+test("CAGED: the keys where a shape runs past fret 12 report it, with the notes that don't fit", () => {
+  const past = {};
+  for (let key = 0; key < 12; key++) {
+    for (const s of T.caged(key).shapes) if (s.missing.length) past[T.keyName(key, "major")] = `${s.id}: ${s.missing.map((n) => `${n.name} on ${T.stringName(n.string)} ${n.fret}`).join(", ")}`;
+  }
+  // The issue lists seven keys; F♯ is an eighth: its G shape (14 13 11 11 11 14) runs past too.
+  assert.deepEqual(past, {
+    C: "D: C on B 13",
+    "D♭": "D: F on high e 13, D♭ on B 14, A♭ on G 13",
+    "E♭": "E: E♭ on D 13, B♭ on A 13",
+    F: "G: F on high e 13, F on low E 13",
+    "F♯": "G: F♯ on high e 14, A♯ on A 13, F♯ on low E 14",
+    "A♭": "A: C on B 13, A♭ on G 13, E♭ on D 13",
+    "B♭": "C: B♭ on A 13",
+    B: "C: D♯ on D 13, B on A 14",
+  });
+});
+
+test("CAGED: the line naming what each shape shares with the next, in C and in G", () => {
+  const lines = (key) => T.caged(key).shapes.map((_, i, shapes) => T.cagedLink(shapes, i));
+  assert.deepEqual(lines(0), [
+    "The C shape and the A shape share the C on the A string, fret 3.",
+    "The A shape and the G shape share three notes: the G on the D string, fret 5; the C on the G string, fret 5; and the E on the B string, fret 5.",
+    "The G shape and the E shape share two notes: the C on the low E string, fret 8; and the C on the high e string, fret 8.",
+    "The E shape and the D shape share the C on the D string, fret 10.",
+    "The D shape is the highest of the five: after it the C shape comes round again, an octave up from fret 12.",
+  ]);
+  assert.deepEqual(lines(7), [
+    "The G shape and the E shape share two notes: the G on the low E string, fret 3; and the G on the high e string, fret 3.",
+    "The E shape and the D shape share the G on the D string, fret 5.",
+    "The D shape and the C shape share three notes: the D on the G string, fret 7; the G on the B string, fret 8; and the B on the high e string, fret 7.",
+    "The C shape and the A shape share the G on the A string, fret 10.",
+    "The A shape is the highest of the five: after it the G shape comes round again, an octave up from fret 12.",
+  ]);
+  for (let key = 0; key < 12; key++) {
+    const { shapes } = T.caged(key);
+    for (let i = 0; i < 4; i++) assert.ok(T.sharedNotes(shapes[i], shapes[i + 1]).length > 0, `neighbours in ${key} share a note`);
+  }
+});

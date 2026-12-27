@@ -1,7 +1,7 @@
 {
   "name": "aioe-fretwork",
-  "version": "0.2.0",
-  "description": "A guitar teaching app for the AIOE: the neck from the open strings to the 12th fret, with the triads and scales of any key on it.",
+  "version": "0.3.0",
+  "description": "A guitar teaching app for the AIOE: the neck from the open strings to the 12th fret, with the triads, scales and CAGED chord shapes of any key on it.",
   "private": true,
   "license": "MIT",
   "scripts": {
