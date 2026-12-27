@@ -1,4 +1,4 @@
-// Fretwork: a tab per topic (Triads, Scales, Arpeggios, CAGED, Intervals, more to come), each with its controls above one shared neck, frets 0–12.
+// Fretwork: a tab per topic (Triads, Scales, Arpeggios, CAGED, Intervals, Progressions, more to come), each with its controls above one shared neck, frets 0–12.
 // theory.js does the music. This file speaks the host protocol of the apps spec (ui/initialize, then
 // ui/notifications/initialized, following the host's theme and style variables) and draws the screen. It keeps no
 // notes and asks for no brain branches: what you pick lives only while the app is open.
@@ -31,6 +31,7 @@ window.addEventListener("message", (event) => {
     else resolve(message.result);
     return;
   }
+  if (message.method === "ui/resource-teardown") pause();
   if ((message.method === "ui/resource-teardown" || message.method === "ping") && message.id !== undefined) {
     window.parent.postMessage({ jsonrpc: "2.0", id: message.id, result: {} }, "*");
     return;
@@ -48,6 +49,9 @@ function applyContext(context) {
   if (context.theme === "dark" || context.theme === "light") document.documentElement.style.colorScheme = context.theme;
 }
 
+/** The tempo's range in beats a minute. */
+const TEMPO = { min: 40, max: 160 };
+
 // ---- State. The key is a pitch class (0 = C), so it carries across tabs whichever way each tab spells it.
 
 const TABS = [
@@ -56,7 +60,7 @@ const TABS = [
   { id: "arpeggios", name: "Arpeggios", draw: arpeggiosTab },
   { id: "caged", name: "CAGED", draw: cagedTab },
   { id: "intervals", name: "Intervals", draw: intervalsTab },
-  { id: "progressions", name: "Progressions", soon: "Common progressions (I–IV–V, ii–V–I, I–V–vi–IV) in the key, stepping through each chord on the neck." },
+  { id: "progressions", name: "Progressions", draw: progressionsTab },
   { id: "finder", name: "Note finder", soon: "A quiz: a note name appears and you tap every place it lives on the neck, against the clock." },
 ];
 
@@ -75,6 +79,14 @@ const state = {
   start: null, // Intervals: the starting place { s, f }, or null for the key's lowest place on the low E string
   interval: "all", // Intervals: "all" or an INTERVALS id
   focus: null, // The place { s, f } on a tappable neck that takes the keyboard's focus, or null for the tab's own choice
+  progression: "three-chord", // Progressions: a PROGRESSIONS id for the mode (the first of the mode's if it isn't one)
+  step: 0, // Progressions: which step of the progression, 0 = the first
+  beat: 0, // Progressions: which beat of the step, 0 = the first
+  playing: false, // Progressions: stepping on by itself, a chord every `beatsPerChord` beats
+  tempo: 80, // Progressions: beats a minute, TEMPO.min to TEMPO.max
+  beatsPerChord: 4, // Progressions: 2 or 4
+  showNext: false, // Progressions: outline the next chord's notes
+  shapeSet: "all", // Progressions: "all" for the whole neck, or a STRING_SETS id for one close shape per chord
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
@@ -84,10 +96,10 @@ const FILL = { R: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "var(-
 const INK = { R: "#fff", 3: "#2a1d00", 5: "#fff", 7: "#fff", other: "#fff", blue: "#fff" };
 const LEGEND_TEXT = { R: "Root", 3: "Third", 5: "Fifth", 7: "Seventh", blue: "Blue note", other: "Other scale notes" };
 
-/** The colours in use: each a role, or [role, text] to name it otherwise. */
-const legend = (roles) => `<div class="legend">${roles
+/** The colours in use: each a role, or [role, text] to name it otherwise. Then any `extra` items as markup. */
+const legend = (roles, extra = "") => `<div class="legend">${roles
   .map((r) => (Array.isArray(r) ? r : [r, LEGEND_TEXT[r]]))
-  .map(([r, text]) => `<span><i class="dot" style="background:${FILL[r]}"></i>${text}</span>`).join("")}</div>`;
+  .map(([r, text]) => `<span><i class="dot" style="background:${FILL[r]}"></i>${text}</span>`).join("")}${extra}</div>`;
 
 function pressed(on) {
   return `aria-pressed="${on}"`;
@@ -102,6 +114,10 @@ function keyRow(flavour) {
 function segmented(act, current, options, disabled = false) {
   return `<span class="seg">${options.map(([value, text]) => `<button data-act="${act}" data-val="${value}" ${pressed(value === current)}${disabled ? " disabled" : ""}>${text}</button>`).join("")}</span>`;
 }
+
+/** The string-set buttons, after a first one, `[value, text]`, for none. */
+const stringSetSwitch = (act, current, first) =>
+  segmented(act, current, [first, ...T.STRING_SETS.map((x) => [x.id, x.id.replace("-", "–")])]);
 
 const modeRow = () => `<div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}</div>`;
 
@@ -122,13 +138,14 @@ const stringName = (s) => (s === 0 ? "high e string" : s === T.STRINGS.length - 
 const placeName = (s, f) => `${stringName(s)}, ${f === 0 ? "open" : `fret ${f}`}`;
 
 /** The neck as SVG, high e at the top. `mark(string, fret)` gives a dot to draw there, or null: `{ role, label }`, and
- *  `faint`, `ghost`, `ring` (circled, as a starting note is) or `say` (what to add to the place's spoken name).
+ *  `faint`, `ghost`, `outline` (a next chord's note), `ring` (circled, as a starting note is), `stays` (circled, as a
+ *  note the next chord keeps is) or `say` (what to add to the place's spoken name).
  *  `tap`, if a tab gives one, makes every place a button: `{ pick(string, fret), name(string, fret), home }`, where
  *  `name` is the note's name to speak, or null to leave it out, and `home` ({ s, f }) takes the focus until a place
  *  has had it. The neck is then one Tab stop, and the arrow keys move.
  *  `overlay`, if a tab gives one, is called with the neck's geometry and gives `{ under, over }`: markup drawn under the
- *  dots and over them. */
-function neck(mark, { tap, overlay } = {}) {
+ *  dots and over them. `neckClass` is a class for the SVG. */
+function neck(mark, { tap, overlay, neckClass = "" } = {}) {
   const nut = 72, length = 900, gap = 30, top = 22, r = 12;
   const wire = (n) => nut + length * 2 * (1 - 2 ** (-n / 12)); // real fret spacing, fret 12 at the far end
   const mid = (f) => (f === 0 ? nut - 24 : (wire(f - 1) + wire(f)) / 2);
@@ -138,7 +155,7 @@ function neck(mark, { tap, overlay } = {}) {
   const role = tap
     ? `role="group" aria-label="Guitar neck, open strings to fret ${T.FRETS}. Arrow keys move between places; Enter or Space picks one."`
     : `role="img" aria-label="Guitar neck, open strings to fret ${T.FRETS}"`;
-  let svg = `<svg viewBox="0 0 1000 ${hi + 40}" ${role}>
+  let svg = `<svg class="${neckClass}" viewBox="0 0 1000 ${hi + 40}" ${role}>
     <defs><linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--wood-1)"/><stop offset="1" stop-color="var(--wood-2)"/></linearGradient></defs>
     <rect x="${nut}" y="${lo}" width="${end - nut}" height="${hi - lo}" rx="3" fill="url(#wood)"/>`;
   for (const f of [3, 5, 7, 9]) svg += inlay(mid(f), (y(0) + y(5)) / 2);
@@ -158,11 +175,15 @@ function neck(mark, { tap, overlay } = {}) {
       const m = marks[s][f];
       if (!m) continue;
       if (m.ring) svg += `<circle class="ring" cx="${mid(f)}" cy="${y(s)}" r="${r + 4}" fill="none" stroke="var(--fg)" stroke-width="2.5"/>`;
-      if (m.ghost) {
+      if (m.outline) {
+        svg += `<g class="next-note"><circle cx="${mid(f)}" cy="${y(s)}" r="${r - 1}" fill="var(--bg)" fill-opacity="0.9" stroke="${FILL[m.role]}" stroke-width="3" stroke-dasharray="4 2.5"/>
+          <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="var(--fg)">${m.label}</text></g>`;
+      } else if (m.ghost) {
         svg += `<circle cx="${mid(f)}" cy="${y(s)}" r="${r - 3}" fill="var(--bg)" fill-opacity="0.85" stroke="var(--muted-fg)"/>
           <text x="${mid(f)}" y="${y(s) + 3.5}" text-anchor="middle" font-size="10" fill="var(--muted-fg)">${m.label}</text>`;
       } else {
-        svg += `<g opacity="${m.faint ? 0.28 : 1}"><circle cx="${mid(f)}" cy="${y(s)}" r="${r}" fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"/>
+        const ring = m.stays ? `<circle cx="${mid(f)}" cy="${y(s)}" r="${r + 4}" fill="none" stroke="var(--nut)" stroke-width="2.5"/>` : "";
+        svg += `<g class="note${m.stays ? " stays" : ""}" opacity="${m.faint ? 0.28 : 1}">${ring}<circle cx="${mid(f)}" cy="${y(s)}" r="${r}" fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"/>
           <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="${INK[m.role]}">${m.label}</text></g>`;
       }
     }
@@ -213,7 +234,7 @@ function triadsTab() {
       <div class="formula">${chord.name} = ${formula(chord.tones)}</div>
       <div class="row">
         ${labelSwitch()}
-        ${segmented("set", state.stringSet, [["all", "All strings"], ...T.STRING_SETS.map((x) => [x.id, x.id.replace("-", "–")])])}
+        ${stringSetSwitch("set", state.stringSet, ["all", "All strings"])}
         <button class="pill" data-act="scaleGhosts" ${pressed(state.scaleGhosts)}>Other scale notes</button>
       </div>
     </div>`;
@@ -237,6 +258,164 @@ function progressions(chords) {
     <div class="progs-head"><h2>Progressions in ${key}</h2>
       <div class="sub">Nashville numbers, with the chords they are in this key. Tap a chord to show it on the neck.</div></div>
     <div class="prog-grid">${cards.join("")}</div></section>`;
+}
+
+// ---- Progressions: step or play through the changes of one progression. A beat while playing redraws only what it
+// changes (showProgress), so the focus stays on Pause and the neck keeps its scroll.
+
+function currentProgression() {
+  const list = T.PROGRESSIONS[state.mode];
+  return list.find((p) => p.id === state.progression) ?? list[0];
+}
+
+/** What the Progressions tab shows for the current step: its chords, the close shapes if a string set is picked, and
+ *  what to mark on the neck. */
+function progressionView() {
+  const prog = currentProgression();
+  const triads = T.triads(state.key, state.mode);
+  const chords = prog.degrees.map((d) => triads[d]);
+  const n = chords.length;
+  const step = Math.min(state.step, n - 1), after = (step + 1) % n;
+  const now = chords[step], next = chords[after];
+  const shapes = state.shapeSet === "all" ? null : T.progressionShapes(chords, state.shapeSet);
+  const label = (t) => (state.labels === "notes" ? t.name : t.interval);
+  // What stays for the next chord: in a close shape, a finger that doesn't move; on the whole neck, a shared note.
+  const stays = shapes ? T.sharedPlaces(shapes[step], shapes[after]) : T.commonTones(now, next);
+  const mark = (s, f) => {
+    let here, there;
+    if (shapes) {
+      const at = (shape) => shape.find((p) => p.string === s && p.fret === f);
+      here = at(shapes[step]);
+      there = state.showNext ? at(shapes[after]) : undefined;
+    } else {
+      const pitch = T.pitchAt(s, f);
+      here = now.tones.find((t) => t.pitch === pitch);
+      there = state.showNext ? next.tones.find((t) => t.pitch === pitch) : undefined;
+    }
+    if (here) return { role: here.role, label: label(here), stays: Boolean(there) };
+    if (there) return { outline: true, role: there.role, label: label(there) };
+    return null;
+  };
+  return { prog, chords, n, step, now, next, shapes, stays, mark };
+}
+
+const beatText = () => `Beat <b>${state.beat + 1}</b> of ${state.beatsPerChord}`;
+
+const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]);
+
+/** The line under the steps: the chord now, its notes, and what stays for the next one. */
+function nowLine(v) {
+  const stays = v.stays.map((t) => t.name);
+  const shape = v.shapes ? ` <span class="sub">Frets ${v.shapes[v.step].map((p) => `${T.STRINGS[p.string].name} ${p.fret}`).join(" · ")}</span>` : "";
+  return `<div>${v.now.name} = ${formula(v.now.tones)}${shape}</div>
+    <div class="sub">Next: <b>${v.next.name}</b>. ${stays.length ? `${listed(stays)} ${stays.length > 1 ? "stay" : "stays"}.` : (v.shapes ? "No finger stays put." : "No notes stay.")}</div>`;
+}
+
+function progressionsTab() {
+  const v = progressionView();
+  const key = `${T.keyName(state.key, state.mode)} ${state.mode}`;
+  const legendRoles = legend(["R", 3, 5], state.showNext
+    ? '<span><i class="dot ring-next"></i>Next chord</span><span><i class="dot ring-stays" style="background:var(--root)"></i>Stays</span>'
+    : "");
+  const top = `
+    <div class="head"><div><h1>${v.prog.name} in ${key}</h1>
+      <div class="sub">${v.prog.use}. Step or play through the changes.</div></div>
+      ${legendRoles}</div>
+    <div class="controls">
+      ${keyRow(state.mode)}
+      <div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}
+        <label class="picker"><span class="label">Progression</span><select data-act="progression">${T.PROGRESSIONS[state.mode]
+          .map((p) => `<option value="${p.id}"${p === v.prog ? " selected" : ""}>${p.name}: ${p.use}</option>`)
+          .join("")}</select></label></div>
+    </div>
+    <div class="toolbar">
+      <div class="row transport">
+        <button class="pill" data-act="prev"><span aria-hidden="true">◀ </span>Previous</button>
+        <button class="pill play" data-act="play">${state.playing ? '<span aria-hidden="true">❚❚ </span>Pause' : '<span aria-hidden="true">▶ </span>Play'}</button>
+        <button class="pill" data-act="next">Next<span aria-hidden="true"> ▶</span></button>
+        <label class="tempo">Tempo <input type="range" data-act="tempo" min="${TEMPO.min}" max="${TEMPO.max}" step="1" value="${state.tempo}"
+          aria-valuetext="${state.tempo} beats a minute"> <output id="prog-tempo">${state.tempo}</output> bpm</label>
+        <span class="grp" role="group" aria-label="Beats per chord"><span class="group-label">Beats per chord</span>${segmented("beats", String(state.beatsPerChord), [["2", "2"], ["4", "4"]])}</span>
+        <span class="beat" id="prog-beat">${beatText()}</span>
+      </div>
+      <div class="row">
+        ${labelSwitch()}
+        <button class="pill" data-act="showNext" ${pressed(state.showNext)}>Show next chord</button>
+        <span role="group" aria-label="Close shapes">${stringSetSwitch("shapeSet", state.shapeSet, ["all", "Whole neck"])}</span>
+      </div>
+    </div>`;
+  const steps = v.chords.map((c, i) => `<button class="step" data-act="step" data-val="${i}" ${i === v.step ? 'aria-current="step"' : ""}
+      aria-label="Step ${i + 1} of ${v.n}: ${c.nashville}, ${c.name}"><span class="num">${c.nashville}</span><span class="name">${c.name}</span></button>`);
+  const below = `<section class="progs play-steps" aria-label="The changes">
+    <div class="steps" style="grid-template-columns: repeat(${v.prog.bars ?? v.n}, minmax(0, 1fr))">${steps.join("")}</div>
+    <div class="formula" id="prog-now">${nowLine(v)}</div></section>`;
+  return { top, mark: v.mark, below, neckClass: FADE_IN };
+}
+
+/** After a beat: the beat count, and when the chord changed, the neck, the current step and the line under it. */
+function showProgress(changed) {
+  if ($("prog-beat")) $("prog-beat").innerHTML = beatText();
+  if (!changed || state.tab !== "progressions") return;
+  const v = progressionView();
+  const box = $("neck"), scroll = box.scrollLeft;
+  box.innerHTML = neck(v.mark, { neckClass: FADE_IN });
+  box.scrollLeft = scroll;
+  document.querySelectorAll('#below [data-act="step"]').forEach((b) => {
+    if (Number(b.dataset.val) === v.step) b.setAttribute("aria-current", "step");
+    else b.removeAttribute("aria-current");
+  });
+  $("prog-now").innerHTML = nowLine(v);
+}
+
+/** The neck's class that fades each new chord in (style.css), unless the user asked for less motion. */
+const FADE_IN = "changes";
+
+let timer = null;
+
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(onBeat, 60000 / state.tempo);
+}
+
+function onBeat() {
+  let changed = false;
+  if (++state.beat >= state.beatsPerChord) {
+    state.beat = 0;
+    state.step = (state.step + 1) % currentProgression().degrees.length;
+    changed = true;
+  }
+  showProgress(changed);
+  schedule();
+}
+
+function play() {
+  state.playing = true;
+  schedule();
+}
+
+function pause() {
+  state.playing = false;
+  clearTimeout(timer);
+  timer = null;
+}
+
+/** For a new progression: stopped, at its first beat. */
+function restart() {
+  pause();
+  state.step = 0;
+  state.beat = 0;
+}
+
+/** Go to a step by hand: from its first beat, and tell a screen reader the chord. */
+function goTo(step) {
+  const n = currentProgression().degrees.length;
+  state.step = ((step % n) + n) % n;
+  state.beat = 0;
+  if (state.playing) schedule();
+  const v = progressionView();
+  // A changed text is heard, so the same chord again gets a no-break space on the end, or loses it.
+  const said = `${v.now.name}, step ${v.step + 1} of ${v.n}`;
+  $("announce").textContent = $("announce").textContent === said ? `${said}\u00a0` : said;
 }
 
 function scalesTab() {
@@ -498,6 +677,9 @@ function soonTab(tab) {
 const $ = (id) => document.getElementById(id);
 
 function render() {
+  // Everything is rebuilt, so the control that had the focus is found again by what it does.
+  const active = document.activeElement;
+  const keep = active?.dataset?.act ? { act: active.dataset.act, val: active.dataset.val } : null;
   $("tabs").innerHTML = TABS.map((t) =>
     `<button class="tab" role="tab" data-act="tab" data-val="${t.id}" aria-selected="${t.id === state.tab}"${t.soon ? ` aria-label="${t.name}, coming soon"` : ""}>${t.name}${t.soon ? '<span class="soon">soon</span>' : ""}</button>`,
   ).join("");
@@ -506,12 +688,13 @@ function render() {
   // A hidden layer still takes up room (style.css), so it holds the cell's height, but it can't be seen, clicked or focused.
   $("stack").innerHTML = views.map((v) => `<div class="layer" ${v.id === state.tab ? "" : "hidden inert"}>${v.top}</div>`).join("");
   const view = views.find((v) => v.id === state.tab);
-  // The neck is redrawn, so a place that had the focus gives it to the same place on the new neck.
-  const hadFocus = document.activeElement?.classList?.contains("place");
   pick = view.tap?.pick ?? null;
   $("neck").innerHTML = neck(view.mark, view);
-  if (hadFocus && state.focus) placeAt(state.focus)?.focus({ preventScroll: true });
   $("below").innerHTML = view.below ?? "";
+  if (keep && !active.isConnected) {
+    const selector = `[data-act="${keep.act}"]${keep.val === undefined ? "" : `[data-val="${CSS.escape(keep.val)}"]`}`;
+    [...document.querySelectorAll(selector)].find((el) => !el.closest("[hidden]"))?.focus({ preventScroll: true });
+  }
 }
 
 /** What a tap on the neck does on the tab shown, or null if it does nothing there. */
@@ -556,9 +739,16 @@ document.addEventListener("click", (event) => {
   if (!el) return;
   const value = el.dataset.val;
   switch (el.dataset.act) {
-    case "tab": state.tab = value; break;
-    case "key": state.key = Number(value); state.start = null; state.focus = null; break;
-    case "mode": state.mode = value; break;
+    case "tab": if (value !== state.tab) pause(); state.tab = value; break;
+    case "key": pause(); state.key = Number(value); state.start = null; state.focus = null; break;
+    case "mode": if (value !== state.mode) restart(); state.mode = value; break;
+    case "prev": goTo(state.step - 1); break;
+    case "next": goTo(state.step + 1); break;
+    case "step": goTo(Number(value)); break;
+    case "play": if (state.playing) pause(); else play(); break;
+    case "beats": state.beatsPerChord = Number(value); state.beat = Math.min(state.beat, state.beatsPerChord - 1); break;
+    case "showNext": state.showNext = !state.showNext; break;
+    case "shapeSet": state.shapeSet = value; break;
     case "degree": state.degree = Number(value); break;
     case "scale": state.scale = value; break;
     case "labels": state.labels = value; break;
@@ -578,6 +768,32 @@ document.addEventListener("click", (event) => {
   render();
 });
 
+document.addEventListener("change", (event) => {
+  if (event.target.dataset?.act !== "progression") return;
+  restart();
+  state.progression = event.target.value;
+  render();
+});
+
+// The tempo changes as the slider moves, without a redraw, so the slider keeps the focus and the pointer.
+document.addEventListener("input", (event) => {
+  const el = event.target;
+  if (el.dataset?.act !== "tempo") return;
+  state.tempo = Math.min(TEMPO.max, Math.max(TEMPO.min, Number(el.value)));
+  el.setAttribute("aria-valuetext", `${state.tempo} beats a minute`);
+  $("prog-tempo").textContent = state.tempo;
+  if (state.playing) schedule();
+});
+
+// Playing stops when the app is hidden or closed.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && state.playing) {
+    pause();
+    render();
+  }
+});
+window.addEventListener("pagehide", pause);
+
 // ---- Start: draw at once, then greet the host. Opened on its own, outside the AIOE, it simply never hears back.
 
 async function start() {
@@ -585,7 +801,7 @@ async function start() {
   try {
     const result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "fretwork", version: "0.5.0" },
+      appInfo: { name: "fretwork", version: "0.6.0" },
       appCapabilities: {},
     });
     notify("ui/notifications/initialized", {});

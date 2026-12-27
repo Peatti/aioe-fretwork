@@ -1,7 +1,7 @@
 spec: apps/0.7
 name: fretwork
 title: Fretwork
-description: Learn the guitar neck. Pick a key and see its triads, scales, arpeggios or CAGED chord shapes on all six strings, from the open strings to the 12th fret, or tap a note and see every interval from it.
+description: Learn the guitar neck. See any key's triads, scales, arpeggios and CAGED chord shapes on all six strings, from the open strings to the 12th fret, tap a note to see every interval from it, and play through chord progressions.
 entry:
   kind: html
   path: index.html

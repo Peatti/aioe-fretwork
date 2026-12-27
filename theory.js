@@ -1,4 +1,5 @@
-// The music theory behind Fretwork: scales, triads, seventh chords, CAGED shapes, intervals and the notes on the neck, spelled the way a musician would.
+// The music theory behind Fretwork: scales, triads, seventh chords, CAGED shapes, intervals, progressions and their close
+// shapes, and the notes on the neck, spelled the way a musician would.
 // No screen or protocol here, so it can be tested on its own (test/theory.test.js). Pitches are pitch classes,
 // 0 = C to 11 = B. Notes are spelled from their degree: the 3rd of a scale always takes the letter two up from the root.
 (function (root) {
@@ -336,10 +337,72 @@
     return { same, next };
   }
 
+  /** The tones of chord `a` whose pitch is also in chord `b`: the notes that stay when `a` moves to `b`. */
+  function commonTones(a, b) {
+    return a.tones.filter((t) => b.tones.some((u) => u.pitch === t.pitch));
+  }
+
+  /** The notes of shape `a` at the same string and fret in shape `b`: the fingers that stay put from one to the other. */
+  function sharedPlaces(a, b) {
+    return a.filter((p) => b.some((q) => q.string === p.string && q.fret === p.fret));
+  }
+
+  /** Every close shape of a triad on a string set: one root, one 3rd and one 5th, one on each of its three strings,
+   *  within 4 frets from the lowest to the highest. Each is a list of `{ string, fret, pitch, name, role, interval }`
+   *  in the set's string order, and the list runs from the lowest on the neck up (see `lowerShape`). */
+  function closeShapes(triad, setId) {
+    const set = STRING_SETS.find((x) => x.id === setId);
+    if (!set) throw new Error(`no string set "${setId}"`);
+    const choices = set.strings.map((string) => {
+      const places = [];
+      for (let fret = 0; fret <= FRETS; fret++) {
+        const tone = triad.tones.find((t) => t.pitch === pitchAt(string, fret));
+        if (tone) places.push({ string, fret, ...tone });
+      }
+      return places;
+    });
+    const shapes = [];
+    for (const a of choices[0]) for (const b of choices[1]) for (const c of choices[2]) {
+      const shape = [a, b, c];
+      const frets = shape.map((p) => p.fret);
+      if (new Set(shape.map((p) => p.role)).size === 3 && Math.max(...frets) - Math.min(...frets) <= 4) shapes.push(shape);
+    }
+    return shapes.sort(lowerShape);
+  }
+
+  /** Which of two shapes on the same strings sits lower on the neck: the lower lowest fret, then the lower highest fret,
+   *  then the lower fret string by string from the lowest string. Below 0 when `a` is the lower. */
+  function lowerShape(a, b) {
+    const lo = (s) => Math.min(...s.map((p) => p.fret)), hi = (s) => Math.max(...s.map((p) => p.fret));
+    if (lo(a) !== lo(b)) return lo(a) - lo(b);
+    if (hi(a) !== hi(b)) return hi(a) - hi(b);
+    for (let i = a.length - 1; i >= 0; i--) if (a[i].fret !== b[i].fret) return a[i].fret - b[i].fret;
+    return 0;
+  }
+
+  /** How far the fingers move from one shape to the next on the same strings: the frets moved, summed over the strings. */
+  function shapeMove(from, to) {
+    return from.reduce((sum, p, i) => sum + Math.abs(p.fret - to[i].fret), 0);
+  }
+
+  /** One close shape per step of a progression (a list of triads) on a string set. The first step takes its lowest
+   *  shape; each later step the shape that moves least from the one before, the lower on a tie. Always worked out from
+   *  the first step, so a step's shape is the same however it is reached. */
+  function progressionShapes(chords, setId) {
+    const shapes = [];
+    for (const chord of chords) {
+      const options = closeShapes(chord, setId);
+      const prev = shapes[shapes.length - 1];
+      shapes.push(prev ? options.reduce((best, s) => (shapeMove(prev, s) < shapeMove(prev, best) ? s : best)) : options[0]);
+    }
+    return shapes;
+  }
+
   const FretworkTheory = {
     POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
     intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
+    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
