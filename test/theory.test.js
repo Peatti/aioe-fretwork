@@ -129,7 +129,7 @@ test("a seventh chord's tones are root, 3rd, 5th and 7th, spelled and labelled",
 
 test("the 7th is labelled 7 when major and ♭7 when minor, in every key", () => {
   for (const mode of ["major", "minor"]) for (let pc = 0; pc < 12; pc++) for (const c of T.sevenths(pc, mode)) {
-    const seventh = c.tones[3];
+    const seventh = c.tones.find((t) => t.role === "7");
     assert.equal(seventh.role, "7");
     assert.equal(seventh.interval, c.quality === "maj7" ? "7" : "♭7", `${c.name}`);
   }
@@ -148,7 +148,7 @@ test("a seventh chord grows from the key's triad on the same degree", () => {
 });
 
 test("every position holds all four notes of every seventh chord", () => {
-  assert.deepEqual(T.POSITIONS.map((p) => p.id), ["all", "0-4", "3-7", "5-9", "8-12"]);
+  assert.deepEqual(T.POSITIONS.map((p) => p.id), ["0-4", "3-7", "5-9", "8-12"]);
   for (const pos of T.POSITIONS) {
     const pitches = new Set();
     for (let s = 0; s < T.STRINGS.length; s++) for (let f = pos.from; f <= pos.to; f++) pitches.add(T.pitchAt(s, f));
