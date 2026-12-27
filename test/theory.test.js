@@ -99,3 +99,54 @@ test("common progressions, by degree, for major and minor keys", () => {
     assert.ok(p.degrees.every((d) => Number.isInteger(d) && d >= 0 && d < 7), `${p.id} names only degrees 0–6`);
   }
 });
+
+const frets = (shape) => shape.map((p) => p.fret);
+
+test("close shapes: one root, 3rd and 5th, one on each string of the set, within 4 frets, lowest first", () => {
+  for (const mode of ["major", "minor"]) for (let pc = 0; pc < 12; pc++) for (const chord of T.triads(pc, mode)) for (const set of T.STRING_SETS) {
+    const shapes = T.closeShapes(chord, set.id);
+    const where = `${chord.name} on ${set.id}`;
+    assert.ok(shapes.length > 0, `${where} has a close shape`);
+    for (const shape of shapes) {
+      assert.deepEqual(shape.map((p) => p.string), set.strings, `${where}: one note on each string of the set`);
+      assert.deepEqual(shape.map((p) => p.role).sort(), ["3", "5", "R"], `${where}: one root, one 3rd and one 5th`);
+      for (const p of shape) {
+        assert.equal(T.pitchAt(p.string, p.fret), p.pitch);
+        assert.equal(chord.tones.find((t) => t.role === p.role).pitch, p.pitch, `${where}: the ${p.role} is the chord's`);
+        assert.ok(p.fret >= 0 && p.fret <= T.FRETS);
+      }
+      assert.ok(Math.max(...frets(shape)) - Math.min(...frets(shape)) <= 4, `${where}: within 4 frets`);
+    }
+    for (let i = 1; i < shapes.length; i++) assert.ok(T.lowerShape(shapes[i - 1], shapes[i]) < 0, `${where}: in order, lowest first, none twice`);
+  }
+});
+
+test("a progression's close shapes: the lowest first, then the least movement, the lower on a tie, the same each time", () => {
+  for (const mode of ["major", "minor"]) for (let pc = 0; pc < 12; pc++) {
+    const triads = T.triads(pc, mode);
+    for (const p of T.PROGRESSIONS[mode]) for (const set of T.STRING_SETS) {
+      const chords = p.degrees.map((d) => triads[d]);
+      const shapes = T.progressionShapes(chords, set.id);
+      const where = `${p.id} in ${T.keyName(pc, mode)} ${mode} on ${set.id}`;
+      assert.equal(shapes.length, chords.length, where);
+      assert.deepEqual(shapes[0], T.closeShapes(chords[0], set.id)[0], `${where}: the first chord's lowest shape`);
+      for (let i = 1; i < shapes.length; i++) {
+        const options = T.closeShapes(chords[i], set.id);
+        const least = Math.min(...options.map((s) => T.shapeMove(shapes[i - 1], s)));
+        assert.equal(T.shapeMove(shapes[i - 1], shapes[i]), least, `${where}, step ${i + 1}: the least movement`);
+        const ties = options.filter((s) => T.shapeMove(shapes[i - 1], s) === least);
+        assert.deepEqual(shapes[i], ties[0], `${where}, step ${i + 1}: the lower on a tie`);
+        assert.ok(options.some((s) => JSON.stringify(s) === JSON.stringify(shapes[i])), `${where}, step ${i + 1}: a close shape of its chord`);
+      }
+      assert.deepEqual(T.progressionShapes(chords, set.id), shapes, `${where}: the same each time`);
+    }
+  }
+});
+
+test("the three-chord trick in C on strings 1–3: the open C shape, then F and G close by", () => {
+  const triads = T.triads(0, "major");
+  const shapes = T.progressionShapes([0, 3, 4].map((d) => triads[d]), "1-3");
+  assert.deepEqual(shapes.map(frets), [[0, 1, 0], [1, 1, 2], [3, 3, 4]]);
+  assert.deepEqual(shapes.map((s) => s.map((p) => p.name).join(" ")), ["E C G", "F C A", "G D B"]);
+  assert.deepEqual(shapes[0].map((p) => p.role), ["3", "R", "5"]);
+});
