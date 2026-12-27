@@ -194,6 +194,8 @@
   }
 
   const where = (n) => `the ${n.name} on the ${stringName(n.string)} string, fret ${n.fret}`;
+  /** Places on the neck in a sentence: semicolons between them, since each has a comma of its own. */
+  const places = (notes) => (notes.length === 1 ? where(notes[0]) : `${notes.slice(0, -1).map(where).join("; ")}; and ${where(notes.at(-1))}`);
 
   /** One sentence naming what shape `i` of `shapes` (from caged()) shares with the next one up the neck. The highest
    *  shape says where the first comes round again, an octave up. */
@@ -203,12 +205,18 @@
     const shared = sharedNotes(a, b);
     const pair = `The ${a.id} shape and the ${b.id} shape`;
     if (shared.length === 0) return `${pair} share no notes.`;
-    if (shared.length === 1) return `${pair} share ${where(shared[0])}.`;
-    const list = shared.map(where);
-    return `${pair} share ${["two", "three", "four"][shared.length - 2] ?? shared.length} notes: ${list.slice(0, -1).join("; ")}; and ${list.at(-1)}.`;
+    if (shared.length === 1) return `${pair} share ${places(shared)}.`;
+    return `${pair} share ${["two", "three", "four"][shared.length - 2] ?? shared.length} notes: ${places(shared)}.`;
   }
 
-  const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, CAGED_SHAPES, flavourOf, keyName, scale, triads, pitchAt, noteName, stringName, caged, sharedNotes, cagedLink };
+  /** One sentence naming the notes of a shape (from caged()) that are past fret FRETS and can't be drawn, or null. */
+  function cagedPast(shape) {
+    const { missing } = shape;
+    if (!missing.length) return null;
+    return `The ${shape.id} shape runs past the ${FRETS}th fret: ${places(missing)} ${missing.length > 1 ? "aren't" : "isn't"} drawn.`;
+  }
+
+  const FretworkTheory = { PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, flavourOf, keyName, scale, triads, pitchAt, noteName, stringName, caged, sharedNotes, cagedLink, cagedPast };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;
 })(typeof globalThis === "object" ? globalThis : this);

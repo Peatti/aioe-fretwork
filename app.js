@@ -120,7 +120,7 @@ function neck(mark, overlay) {
     svg += `<text x="16" y="${y(s) + 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted-fg)">${string.name}</text>`;
   });
   for (let f = 0; f <= T.FRETS; f++) svg += `<text x="${mid(f)}" y="${hi + 22}" text-anchor="middle" font-size="12" fill="var(--muted-fg)">${f}</text>`;
-  const layers = overlay ? overlay({ mid, y, r, lo }) : {};
+  const layers = overlay ? overlay({ mid, y, r, lo, hi }) : {};
   svg += layers.under ?? "";
   for (let s = 0; s < T.STRINGS.length; s++) {
     for (let f = 0; f <= T.FRETS; f++) {
@@ -235,8 +235,9 @@ function scalesTab() {
 const SHAPE_DASH = { C: "", A: "9 5", G: "2 5", E: "14 5 2 5", D: "5 5" };
 
 /** The outline around a shape's notes that fit on the neck: a box along each string it plays, joined into one
- *  staircase, with its letter in a tag at the top left. */
-function outline(shape, { mid, y, r, lo }) {
+ *  staircase, with its letter in a tag at a corner. Neighbouring shapes can share a corner (G and E both start on the
+ *  root on both E strings), so the tag takes the first corner clear of the tags in `taken`, and adds itself there. */
+function outline(shape, { mid, y, r, lo, hi }, taken) {
   const pad = r + 4, half = (y(1) - y(0)) / 2;
   const rows = [];
   for (let s = 0; s < T.STRINGS.length; s++) {
@@ -244,11 +245,13 @@ function outline(shape, { mid, y, r, lo }) {
     if (xs.length) rows.push({ top: y(s) - half, bottom: y(s) + half, left: Math.min(...xs) - pad, right: Math.max(...xs) + pad });
   }
   if (!rows.length) return { under: "", over: "" };
-  const first = rows[0];
+  const first = rows[0], last = rows.at(-1);
   const points = [...rows.flatMap((w) => [[w.right, w.top], [w.right, w.bottom]]), ...[...rows].reverse().flatMap((w) => [[w.left, w.bottom], [w.left, w.top]])];
   const under = `<polygon class="shape-outline" data-shape="${shape.id}" points="${points.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}"
     fill="var(--shape-fill)" stroke="var(--shape-line)" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="${SHAPE_DASH[shape.id]}"/>`;
-  const tx = first.left, ty = Math.max(lo, 9);
+  const corners = [[first.left, lo], [first.right, lo], [last.left, hi + 4], [last.right, hi + 4]];
+  const [tx, ty] = corners.find(([x, cy]) => taken.every((t) => Math.abs(t[0] - x) >= 22 || Math.abs(t[1] - cy) >= 20)) ?? corners[0];
+  taken.push([tx, ty]);
   const over = `<g class="shape-tag" data-shape="${shape.id}"><rect x="${(tx - 9).toFixed(1)}" y="${ty - 8}" width="18" height="16" rx="4" fill="var(--shape-line)"/>
     <text x="${tx.toFixed(1)}" y="${ty + 4}" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--wood-2)">${shape.id}</text></g>`;
   return { under, over };
@@ -260,18 +263,20 @@ function cagedTab() {
   const picked = shapes[index];
   const label = (n) => (state.labels === "notes" ? n.name : n.interval);
   const mark = (s, f) => {
-    const own = (picked ? [picked] : shapes).flatMap((shape) => shape.notes).find((n) => n.string === s && n.fret === f);
+    const own = shown.flatMap((shape) => shape.notes).find((n) => n.string === s && n.fret === f);
     if (own) return { role: own.role, label: label(own) };
     const tone = chord.tones.find((t) => t.pitch === T.pitchAt(s, f));
     return tone ? { role: tone.role, label: label(tone), faint: true } : null;
   };
+  const shown = picked ? [picked] : shapes;
   const overlay = (geometry) => {
-    const drawn = (picked ? [picked] : shapes).map((shape) => outline(shape, geometry));
+    const taken = [];
+    const drawn = shown.map((shape) => outline(shape, geometry, taken));
     return { under: drawn.map((d) => d.under).join(""), over: drawn.map((d) => d.over).join("") };
   };
   const prev = picked ? shapes[index - 1] : shapes.at(-1);
   const next = picked ? shapes[index + 1] : shapes[0];
-  const step = (shape, text) => `<button class="pill" data-act="shape" ${shape ? `data-val="${shape.id}" aria-label="${text}: the ${shape.id} shape"` : "disabled"}>${text === "Previous" ? "← " : ""}${text}${text === "Next" ? " →" : ""}</button>`;
+  const step = (shape, name, face) => `<button class="pill" data-act="shape" ${shape ? `data-val="${shape.id}" aria-label="${name}: the ${shape.id} shape"` : "disabled"}>${face}</button>`;
   const top = `
     <div class="head"><div><h1>CAGED shapes of ${chord.name} major</h1>
       <div class="sub">${picked ? `The ${picked.id} shape, from fret ${picked.start}, with the chord's other notes faint` : "The five movable shapes of the chord, and how they link up the neck"}</div></div>
@@ -287,17 +292,16 @@ function cagedTab() {
       <div class="formula">${chord.name} = ${formula(chord.tones)}</div>
       <div class="row">
         ${labelSwitch()}
-        <span class="row" role="group" aria-label="Walk the shapes up the neck">${step(prev, "Previous")}${step(next, "Next")}</span>
+        <span class="row" role="group" aria-label="Walk the shapes up the neck">${step(prev, "Previous", "← Previous")}${step(next, "Next", "Next →")}</span>
       </div>
     </div>`;
-  return { top, mark, overlay, below: cagedNotes(shapes, picked) };
+  return { top, mark, overlay, below: cagedNotes(shapes, picked, shown) };
 }
 
 /** Under the neck: what the picked shape shares with the next (or every link, for all five), and any notes past fret 12. */
-function cagedNotes(shapes, picked) {
+function cagedNotes(shapes, picked, shown) {
   const lines = picked ? [T.cagedLink(shapes, shapes.indexOf(picked))] : shapes.slice(0, -1).map((_, i) => T.cagedLink(shapes, i));
-  const off = (picked ? [picked] : shapes).filter((s) => s.missing.length).map((s) =>
-    `The ${s.id} shape runs past the 12th fret: ${s.missing.map((n) => `the ${n.name} on the ${T.stringName(n.string)} string, fret ${n.fret}`).join(", ")} ${s.missing.length > 1 ? "aren't" : "isn't"} drawn.`);
+  const off = shown.map(T.cagedPast).filter(Boolean);
   return `<section class="links" aria-label="How the shapes link up" aria-live="polite">${[...lines.map((l) => `<p>${l}</p>`), ...off.map((l) => `<p class="past">${l}</p>`)].join("")}</section>`;
 }
 

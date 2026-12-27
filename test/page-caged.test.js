@@ -32,6 +32,22 @@ const neckBox = (frame) =>
     return { top: Math.round(r.top + scrollY), height: Math.round(r.height), width: Math.round(r.width) };
   });
 
+/** Each shape tag's box on the neck, by its letter. */
+const tags = (frame) =>
+  frame.$$eval("#neck .shape-tag rect", (rects) => rects.map((r) => {
+    const b = r.getBoundingClientRect();
+    return { letter: r.parentNode.textContent.trim(), left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+  }));
+
+/** Each tab's controls at their own height, not the shared cell's: the tallest sets where the neck sits. */
+const controlHeights = (frame) =>
+  frame.$$eval(".layer", (layers) => layers.map((layer) => {
+    layer.style.alignSelf = "start";
+    const h = layer.getBoundingClientRect().height;
+    layer.style.alignSelf = "";
+    return Math.round(h);
+  }));
+
 const click = (frame, act, val) => frame.locator(`[data-act="${act}"]${val === undefined ? "" : `[data-val="${val}"]`}:visible`).first().click();
 const text = (locator) => locator.innerText().then((t) => t.replace(/\s+/g, " ").trim());
 
@@ -47,8 +63,14 @@ test("the CAGED tab shows the key's five chord shapes and how they link up the n
       const triadsNeck = await neckBox(frame);
       await click(frame, "tab", "caged");
       assert.deepEqual(await neckBox(frame), triadsNeck, `the neck stays put at ${size.width}px`);
+      for (const shape of ["all", "C"]) {
+        await click(frame, "shape", shape);
+        const [triads, scales, , caged] = await controlHeights(frame);
+        assert.ok(caged <= Math.max(triads, scales), `CAGED's controls (${caged}px) are no taller than the tallest tab's at ${size.width}px`);
+      }
     }
     await host.page.setViewportSize({ width: 1200, height: 900 });
+    await click(frame, "shape", "all");
 
     const tab = frame.locator('[data-act="tab"][data-val="caged"]');
     assert.equal(await tab.getAttribute("aria-selected"), "true");
@@ -67,6 +89,19 @@ test("the CAGED tab shows the key's five chord shapes and how they link up the n
     const below = frame.locator("#below");
     assert.match(await text(below), /The C shape and the A shape share the C on the A string, fret 3\./);
     assert.match(await text(below), /The D shape runs past the 12th fret: the C on the B string, fret 13 isn't drawn\./);
+
+    // In every key the five letter tags stand clear of each other.
+    for (let key = 0; key < 12; key++) {
+      await click(frame, "key", key);
+      const boxes = await tags(frame);
+      assert.equal(boxes.length, 5);
+      for (const a of boxes) for (const b of boxes) {
+        if (a === b) continue;
+        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        assert.ok(!overlap, `in key ${key} the ${a.letter} and ${b.letter} tags don't overlap`);
+      }
+    }
+    await click(frame, "key", 0);
 
     // One shape: its notes solid, the chord's other notes faint, each with its label.
     await click(frame, "shape", "A");

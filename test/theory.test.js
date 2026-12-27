@@ -151,7 +151,10 @@ test("CAGED in all 12 keys: the five come up the neck in C–A–G–E–D order
 test("CAGED: the keys where a shape runs past fret 12 report it, with the notes that don't fit", () => {
   const past = {};
   for (let key = 0; key < 12; key++) {
-    for (const s of T.caged(key).shapes) if (s.missing.length) past[T.keyName(key, "major")] = `${s.id}: ${s.missing.map((n) => `${n.name} on ${T.stringName(n.string)} ${n.fret}`).join(", ")}`;
+    const { shapes } = T.caged(key);
+    const over = shapes.filter((s) => s.missing.length);
+    if (over.length) past[T.keyName(key, "major")] = over.map((s) => `${s.id}: ${s.missing.map((n) => `${n.name} on ${T.stringName(n.string)} ${n.fret}`).join(", ")}`).join(" | ");
+    for (const s of shapes) assert.equal(T.cagedPast(s) === null, !over.includes(s));
   }
   // The issue lists seven keys; F♯ is an eighth: its G shape (14 13 11 11 11 14) runs past too.
   assert.deepEqual(past, {
@@ -164,6 +167,8 @@ test("CAGED: the keys where a shape runs past fret 12 report it, with the notes 
     "B♭": "C: B♭ on A 13",
     B: "C: D♯ on D 13, B on A 14",
   });
+  assert.equal(T.cagedPast(T.caged(0).shapes[4]), "The D shape runs past the 12th fret: the C on the B string, fret 13 isn't drawn.");
+  assert.equal(T.cagedPast(T.caged(5).shapes[4]), "The G shape runs past the 12th fret: the F on the high e string, fret 13; and the F on the low E string, fret 13 aren't drawn.");
 });
 
 test("CAGED: the line naming what each shape shares with the next, in C and in G", () => {
