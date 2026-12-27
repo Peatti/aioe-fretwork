@@ -61,7 +61,7 @@ const TABS = [
   { id: "caged", name: "CAGED", draw: cagedTab },
   { id: "intervals", name: "Intervals", draw: intervalsTab },
   { id: "progressions", name: "Progressions", draw: progressionsTab },
-  { id: "finder", name: "Note finder", soon: "A quiz: a note name appears and you tap every place it lives on the neck, against the clock." },
+  { id: "finder", name: "Note finder", soon: "A quiz: a note name appears and you tap every place it lives on the neck, against the clock. Play with the natural notes, or all 12." },
 ];
 
 const state = {
