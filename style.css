@@ -75,6 +75,7 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--field); }
 .seg button { padding: 5px 12px; font-size: 14px; }
 .seg button[aria-pressed="true"] { background: var(--primary); color: white; }
+.seg button:disabled { cursor: default; opacity: 0.45; }
 .grp { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-right: 10px; }
 .group-label { font-size: 11px; color: var(--muted-fg); margin-right: 2px; min-width: 52px; }
 
@@ -99,6 +100,24 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .neck { background: var(--field); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; overflow-x: auto; }
 .neck svg { min-width: 760px; width: 100%; display: block; }
 .neck text { font-family: inherit; }
+/* A tappable neck's places: invisible until focused by keyboard. Panning stays with the browser, so a phone still
+   scrolls the neck sideways. */
+.place { fill: transparent; cursor: pointer; outline: none; touch-action: pan-x pan-y; }
+.place:focus-visible { stroke: var(--primary); stroke-width: 3; }
+.place:hover { fill: rgb(255 255 255 / 0.08); }
+
+/* ---- Intervals: the picker, and the shape under the neck */
+.intervals { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 6px; margin-bottom: 18px; }
+.intervals .chord { padding: 8px 2px; border-radius: 10px; }
+.intervals .chord b { font-size: 16px; }
+.intervals .chord small { display: block; font-size: 11px; line-height: 1.2; }
+.shape { margin-top: 26px; }
+.shape h2 { font-size: 18px; margin: 0 0 2px; }
+.shape table { width: 100%; border-collapse: collapse; background: var(--field); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; font-size: 14px; }
+.shape th, .shape td { text-align: left; vertical-align: top; padding: 8px 12px; border-top: 1px solid var(--border); }
+.shape thead th { border-top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted-fg); font-weight: 600; }
+.shape th[scope="row"] { white-space: nowrap; font-weight: 400; }
+.shape .note { font-weight: 700; margin-left: 4px; }
 /* ---- Under the neck: progressions (Triads) */
 .progs { margin-top: 26px; }
 .progs-head { margin-bottom: 12px; }
@@ -113,4 +132,9 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .step[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
 .step[aria-pressed="true"] .num { color: var(--primary); }
 
-@media (max-width: 720px) { .chords { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 720px) {
+  .chords { grid-template-columns: repeat(4, 1fr); }
+  .intervals { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .intervals .chord small { display: none; }
+  .shape th[scope="row"] { white-space: normal; }
+}
