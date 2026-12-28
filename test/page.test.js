@@ -16,13 +16,10 @@ const skip = !process.features.typescript
   ? `Node ${process.version} can't run the kit's TypeScript: use Node 24`
   : existsSync(KIT) ? false : `no AIOE checkout at ${AIOE}: set AIOE_HOME`;
 
-/** Each dot on the neck, in order: where it is, what it says and whether it is faint. */
+/** Each dot on the neck, in order: where it is ("string,fret"), what it says and whether it is faint. */
 const dots = (frame) =>
-  frame.$$eval("#neck svg g", (gs) =>
-    gs.map((g) => {
-      const c = g.querySelector("circle");
-      return { x: c.getAttribute("cx"), y: c.getAttribute("cy"), label: g.textContent.trim(), faint: g.getAttribute("opacity") !== "1" };
-    }),
+  frame.$$eval("#neck svg g.note", (gs) =>
+    gs.map((g) => ({ place: g.dataset.place, label: g.textContent.trim(), faint: g.getAttribute("opacity") !== "1" })),
   );
 
 /** Where the neck sits on the page. */
@@ -67,7 +64,7 @@ test("the Arpeggios tab shows the key's seventh chords on the neck", { skip, tim
     // A position fades the notes outside it, and never hides or moves them.
     await click(frame, "position", "3-7");
     const placed = await dots(frame);
-    assert.deepEqual(placed.map(({ x, y, label }) => ({ x, y, label })), whole.map(({ x, y, label }) => ({ x, y, label })));
+    assert.deepEqual(placed.map(({ place, label }) => ({ place, label })), whole.map(({ place, label }) => ({ place, label })));
     assert.ok(placed.some((d) => d.faint) && placed.some((d) => !d.faint));
     assert.deepEqual([...new Set(placed.filter((d) => !d.faint).map((d) => d.label))].sort(), ["B", "D", "F", "G"]);
 
