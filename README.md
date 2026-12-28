@@ -10,7 +10,7 @@ An app for the [AIOE](https://github.com/Peatti/aioe) that teaches the guitar ne
 - **Progressions**: practise the changes of one progression from the same list. Pick it in a major or minor key and step through it with Previous and Next (going round at the ends), tap a step to go to it, or press Play: a chord every 2 or 4 beats at 40 to 160 beats a minute, with the beat counted on screen and no sound. The steps sit under the neck as Nashville numbers over chord names, four bars to a line for the 12-bar blues. The current chord shows solid on the neck; **Show next chord** outlines the next one's notes and rings any note that stays. Pick a string set (1–3, 2–4, 3–5, 4–6) to see one close shape per chord instead of the whole neck: a root, 3rd and 5th within 4 frets, the first chord at its lowest and each next one the shape that moves least from the one before.
 - **Coming later**: Note finder, shown as a tab marked "soon".
 
-The key carries across tabs, and the neck stays in the same place on every tab. Notes are spelled the way a musician would write them, so F♯ major has an E♯ and E♭ minor has a C♭.
+The root is a rounded square on every tab, and every other note a circle, so the root stands out by its shape as well as its red. The key carries across tabs, and the neck stays in the same place on every tab. Notes are spelled the way a musician would write them, so F♯ major has an E♯ and E♭ minor has a C♭.
 
 It follows the AIOE's apps spec 0.7. It keeps nothing in your brain and asks for no branches or connectors: what you pick lasts while the app is open.
 

@@ -99,7 +99,15 @@ const LEGEND_TEXT = { R: "Root", 3: "Third", 5: "Fifth", 7: "Seventh", blue: "Bl
 /** The colours in use: each a role, or [role, text] to name it otherwise. Then any `extra` items as markup. */
 const legend = (roles, extra = "") => `<div class="legend">${roles
   .map((r) => (Array.isArray(r) ? r : [r, LEGEND_TEXT[r]]))
-  .map(([r, text]) => `<span><i class="dot" style="background:${FILL[r]}"></i>${text}</span>`).join("")}${extra}</div>`;
+  .map(([r, text]) => `<span><i class="dot${r === "R" ? " square" : ""}" style="background:${FILL[r]}"></i>${text}</span>`).join("")}${extra}</div>`;
+
+/** A note's mark at (cx, cy), `size` from its centre to its edge: the root a rounded square, so it can be told apart
+ *  by its shape and not only its red, and every other note a circle. `attrs` are the mark's own attributes. */
+function noteMark(role, cx, cy, size, attrs) {
+  if (role !== "R") return `<circle cx="${cx}" cy="${cy}" r="${size}" ${attrs}/>`;
+  const half = size - 1; // a square looks bigger than a circle of the same width
+  return `<rect x="${(cx - half).toFixed(1)}" y="${cy - half}" width="${2 * half}" height="${2 * half}" rx="${(half * 0.42).toFixed(1)}" ${attrs}/>`;
+}
 
 function pressed(on) {
   return `aria-pressed="${on}"`;
@@ -174,16 +182,16 @@ function neck(mark, { tap, overlay, neckClass = "" } = {}) {
     for (let f = 0; f <= T.FRETS; f++) {
       const m = marks[s][f];
       if (!m) continue;
-      if (m.ring) svg += `<circle class="ring" cx="${mid(f)}" cy="${y(s)}" r="${r + 4}" fill="none" stroke="var(--fg)" stroke-width="2.5"/>`;
+      if (m.ring) svg += noteMark(m.role, mid(f), y(s), r + 4, `class="ring" fill="none" stroke="var(--fg)" stroke-width="2.5"`);
       if (m.outline) {
-        svg += `<g class="next-note"><circle cx="${mid(f)}" cy="${y(s)}" r="${r - 1}" fill="var(--bg)" fill-opacity="0.9" stroke="${FILL[m.role]}" stroke-width="3" stroke-dasharray="4 2.5"/>
+        svg += `<g class="next-note" data-place="${s},${f}">${noteMark(m.role, mid(f), y(s), r - 1, `fill="var(--bg)" fill-opacity="0.9" stroke="${FILL[m.role]}" stroke-width="3" stroke-dasharray="4 2.5"`)}
           <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="var(--fg)">${m.label}</text></g>`;
       } else if (m.ghost) {
         svg += `<circle cx="${mid(f)}" cy="${y(s)}" r="${r - 3}" fill="var(--bg)" fill-opacity="0.85" stroke="var(--muted-fg)"/>
           <text x="${mid(f)}" y="${y(s) + 3.5}" text-anchor="middle" font-size="10" fill="var(--muted-fg)">${m.label}</text>`;
       } else {
-        const ring = m.stays ? `<circle cx="${mid(f)}" cy="${y(s)}" r="${r + 4}" fill="none" stroke="var(--nut)" stroke-width="2.5"/>` : "";
-        svg += `<g class="note${m.stays ? " stays" : ""}" opacity="${m.faint ? 0.28 : 1}">${ring}<circle cx="${mid(f)}" cy="${y(s)}" r="${r}" fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"/>
+        const ring = m.stays ? noteMark(m.role, mid(f), y(s), r + 4, `fill="none" stroke="var(--nut)" stroke-width="2.5"`) : "";
+        svg += `<g class="note${m.stays ? " stays" : ""}" data-role="${m.role}" data-place="${s},${f}" opacity="${m.faint ? 0.28 : 1}">${ring}${noteMark(m.role, mid(f), y(s), r, `fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"`)}
           <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="${INK[m.role]}">${m.label}</text></g>`;
       }
     }
@@ -315,7 +323,7 @@ function progressionsTab() {
   const v = progressionView();
   const key = `${T.keyName(state.key, state.mode)} ${state.mode}`;
   const legendRoles = legend(["R", 3, 5], state.showNext
-    ? '<span><i class="dot ring-next"></i>Next chord</span><span><i class="dot ring-stays" style="background:var(--root)"></i>Stays</span>'
+    ? '<span><i class="dot ring-next"></i>Next chord</span><span><i class="dot ring-stays" style="background:var(--other)"></i>Stays</span>'
     : "");
   const top = `
     <div class="head"><div><h1>${v.prog.name} in ${key}</h1>
