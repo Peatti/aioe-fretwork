@@ -147,23 +147,28 @@ const placeName = (s, f) => `${stringName(s)}, ${f === 0 ? "open" : `fret ${f}`}
 
 /** The neck as SVG, high e at the top. `mark(string, fret)` gives a dot to draw there, or null: `{ role, label }`, and
  *  `faint`, `ghost`, `outline` (a next chord's note), `ring` (circled, as a starting note is), `stays` (circled, as a
- *  note the next chord keeps is) or `say` (what to add to the place's spoken name).
+ *  note the next chord keeps is), `shared` (ringed with a dashed line, as a note two CAGED shapes share is) or `say`
+ *  (what to add to the place's spoken name).
  *  `tap`, if a tab gives one, makes every place a button: `{ pick(string, fret), name(string, fret), home }`, where
  *  `name` is the note's name to speak, or null to leave it out, and `home` ({ s, f }) takes the focus until a place
  *  has had it. The neck is then one Tab stop, and the arrow keys move.
- *  `overlay`, if a tab gives one, is called with the neck's geometry and gives `{ under, over }`: markup drawn under the
- *  dots and over them. `neckClass` is a class for the SVG. */
+ *  `overlay`, if a tab gives one, is called with the neck's geometry and gives `{ under, over, key }`: markup drawn under
+ *  the dots, over them, and in the key row under the fret numbers (`keyY` is its middle). The key row is there on every
+ *  tab, empty on most, so the neck is the same size on all of them. `neckClass` is a class for the SVG. */
 function neck(mark, { tap, overlay, neckClass = "" } = {}) {
   const nut = 72, length = 900, gap = 30, top = 22, r = 12;
   const wire = (n) => nut + length * 2 * (1 - 2 ** (-n / 12)); // real fret spacing, fret 12 at the far end
   const mid = (f) => (f === 0 ? nut - 24 : (wire(f - 1) + wire(f)) / 2);
   const y = (s) => top + s * gap;
-  const lo = top - 13, hi = top + 5 * gap + 13, end = wire(T.FRETS);
+  const lo = top - 13, hi = top + 5 * gap + 13, end = wire(T.FRETS), keyY = hi + 48;
   const inlay = (x, cy) => `<circle cx="${x}" cy="${cy}" r="4.5" fill="var(--inlay)"/>`;
+  const layers = overlay ? overlay({ mid, y, r, lo, hi, keyY }) : {};
+  // An image can't hold buttons, so a neck with places or a key to press is a group.
   const role = tap
     ? `role="group" aria-label="Guitar neck, open strings to fret ${T.FRETS}. Arrow keys move between places; Enter or Space picks one."`
+    : layers.key ? `role="group" aria-label="Guitar neck, open strings to fret ${T.FRETS}"`
     : `role="img" aria-label="Guitar neck, open strings to fret ${T.FRETS}"`;
-  let svg = `<svg class="${neckClass}" viewBox="0 0 1000 ${hi + 40}" ${role}>
+  let svg = `<svg class="${neckClass}" viewBox="0 0 1000 ${keyY + 18}" ${role}>
     <defs><linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--wood-1)"/><stop offset="1" stop-color="var(--wood-2)"/></linearGradient></defs>
     <rect x="${nut}" y="${lo}" width="${end - nut}" height="${hi - lo}" rx="3" fill="url(#wood)"/>`;
   for (const f of [3, 5, 7, 9]) svg += inlay(mid(f), (y(0) + y(5)) / 2);
@@ -174,8 +179,7 @@ function neck(mark, { tap, overlay, neckClass = "" } = {}) {
     svg += `<line x1="${nut - 40}" y1="${y(s)}" x2="${end}" y2="${y(s)}" stroke="var(--string)" stroke-width="${0.9 + s * 0.35}"/>`;
     svg += `<text x="16" y="${y(s) + 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted-fg)">${string.name}</text>`;
   });
-  for (let f = 0; f <= T.FRETS; f++) svg += `<text x="${mid(f)}" y="${hi + 22}" text-anchor="middle" font-size="12" fill="var(--muted-fg)">${f}</text>`;
-  const layers = overlay ? overlay({ mid, y, r, lo, hi }) : {};
+  for (let f = 0; f <= T.FRETS; f++) svg += `<text class="fret-num" x="${mid(f)}" y="${hi + 22}" text-anchor="middle" font-size="12" fill="var(--muted-fg)">${f}</text>`;
   svg += layers.under ?? "";
   const marks = T.STRINGS.map((_, s) => Array.from({ length: T.FRETS + 1 }, (_, f) => mark(s, f)));
   for (let s = 0; s < T.STRINGS.length; s++) {
@@ -190,13 +194,14 @@ function neck(mark, { tap, overlay, neckClass = "" } = {}) {
         svg += `<circle cx="${mid(f)}" cy="${y(s)}" r="${r - 3}" fill="var(--bg)" fill-opacity="0.85" stroke="var(--muted-fg)"/>
           <text x="${mid(f)}" y="${y(s) + 3.5}" text-anchor="middle" font-size="10" fill="var(--muted-fg)">${m.label}</text>`;
       } else {
-        const ring = m.stays ? noteMark(m.role, mid(f), y(s), r + 4, `fill="none" stroke="var(--nut)" stroke-width="2.5"`) : "";
+        const ring = m.stays ? noteMark(m.role, mid(f), y(s), r + 4, `fill="none" stroke="var(--nut)" stroke-width="2.5"`)
+          : m.shared ? noteMark(m.role, mid(f), y(s), r + 4, `class="shared" fill="none" stroke="var(--nut)" stroke-width="2" stroke-dasharray="3.5 2.5"`) : "";
         svg += `<g class="note${m.stays ? " stays" : ""}" data-role="${m.role}" data-place="${s},${f}" opacity="${m.faint ? 0.28 : 1}">${ring}${noteMark(m.role, mid(f), y(s), r, `fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"`)}
           <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="${INK[m.role]}">${m.label}</text></g>`;
       }
     }
   }
-  svg += layers.over ?? "";
+  svg += (layers.over ?? "") + (layers.key ?? "");
   if (tap) {
     const focus = state.focus ?? tap.home;
     // Each place's tap area fills the space between its frets and strings; the open strings' runs from the names to the nut.
@@ -500,31 +505,90 @@ function triadPlusOne(chord) {
       <button class="pill" data-act="openTriad" data-val="${chord.degree}">Show ${chord.triad.name} on Triads</button></div></section>`;
 }
 
-/** Each CAGED shape's outline is dashed its own way, so neighbours can be told apart without colour, and tagged with
- *  its letter. */
+/** Each CAGED shape has its own colour (style.css), and its outline is dashed its own way too, so neighbours can be
+ *  told apart without colour. */
 const SHAPE_DASH = { C: "", A: "9 5", G: "2 5", E: "14 5 2 5", D: "5 5" };
 
-/** The outline around a shape's notes that fit on the neck: a box along each string it plays, joined into one
- *  staircase, with its letter in a tag at a corner. Neighbouring shapes can share a corner (G and E both start on the
- *  root on both E strings), so the tag takes the first corner clear of the tags in `taken`, and adds itself there. */
-function outline(shape, { mid, y, r, lo, hi }, taken) {
-  const pad = r + 4, half = (y(1) - y(0)) / 2;
+/** A path `R` out from the polygon `points` (clockwise on screen), with rounded corners: each edge moved out, joined by
+ *  an arc where the polygon turns outward and where the moved edges meet where it turns inward. Points that repeat are
+ *  dropped, so a single row of notes gives a rounded bar, and a single note a circle. */
+function roundedOutline(points, R) {
+  const pts = points.filter((p, i) => {
+    const q = points[(i + points.length - 1) % points.length];
+    return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.5;
+  });
+  const n = pts.length;
+  const v = (x) => x.toFixed(1);
+  if (n < 2) {
+    const [x, y] = points[0];
+    return `M${v(x - R)},${v(y)}a${R},${R} 0 1 1 ${2 * R},0a${R},${R} 0 1 1 ${-2 * R},0Z`;
+  }
+  const dir = (a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+    return [dx / l, dy / l];
+  };
+  let d = "";
+  const to = (x, y) => `${d ? "L" : "M"}${v(x)},${v(y)}`;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], da = dir(pts[(i + n - 1) % n], p), db = dir(p, pts[(i + 1) % n]);
+    const na = [da[1], -da[0]], nb = [db[1], -db[0]]; // outward, for a clockwise polygon with y down
+    const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
+    const meet = 1 + na[0] * nb[0] + na[1] * nb[1];
+    if (cross < -1e-6 && meet > 0.2) {
+      const k = R / meet;
+      d += to(p[0] + k * (na[0] + nb[0]), p[1] + k * (na[1] + nb[1]));
+    } else if (cross > 1e-6 || dot < 0) {
+      d += to(p[0] + R * na[0], p[1] + R * na[1]) + `A${R},${R} 0 0 1 ${v(p[0] + R * nb[0])},${v(p[1] + R * nb[1])}`;
+    } else {
+      d += to(p[0] + R * na[0], p[1] + R * na[1]);
+    }
+  }
+  return d + "Z";
+}
+
+/** One side of an outline, top to bottom: `side` is 1 for the right, -1 for the left. Each point where the side dips
+ *  in is dropped, so the side runs straight past it and the outline is the plainest shape round the notes, as the
+ *  CAGED shapes are usually drawn. Neighbouring shapes overlap, so one may take in a note of the next. */
+function straighten(points, side) {
+  const at = (a, b, py) => (a.y === b.y ? a.x : a.x + ((b.x - a.x) * (py - a.y)) / (b.y - a.y));
+  const chain = [...points];
+  for (let i = 1; i < chain.length - 1; ) {
+    if (side * (chain[i].x - at(chain[i - 1], chain[i + 1], chain[i].y)) < 0.5) {
+      chain.splice(i, 1);
+      i = Math.max(1, i - 1);
+    } else i++;
+  }
+  return chain;
+}
+
+/** The outline around a shape's notes that fit on the neck, in the shape's colour: it runs round the outermost note on
+ *  each string it plays, with straight sides and rounded corners, and stays clear of every note in it. */
+function outline(shape, { mid, y, r }) {
+  const pad = r + 5;
   const rows = [];
   for (let s = 0; s < T.STRINGS.length; s++) {
     const xs = shape.notes.filter((n) => n.string === s && n.fret <= T.FRETS).map((n) => mid(n.fret));
-    if (xs.length) rows.push({ top: y(s) - half, bottom: y(s) + half, left: Math.min(...xs) - pad, right: Math.max(...xs) + pad });
+    if (xs.length) rows.push({ y: y(s), left: Math.min(...xs), right: Math.max(...xs) });
   }
-  if (!rows.length) return { under: "", over: "" };
-  const first = rows[0], last = rows.at(-1);
-  const points = [...rows.flatMap((w) => [[w.right, w.top], [w.right, w.bottom]]), ...[...rows].reverse().flatMap((w) => [[w.left, w.bottom], [w.left, w.top]])];
-  const under = `<polygon class="shape-outline" data-shape="${shape.id}" points="${points.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}"
-    fill="var(--shape-fill)" stroke="var(--shape-line)" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="${SHAPE_DASH[shape.id]}"/>`;
-  const corners = [[first.left, lo], [first.right, lo], [last.left, hi + 4], [last.right, hi + 4]];
-  const [tx, ty] = corners.find(([x, cy]) => taken.every((t) => Math.abs(t[0] - x) >= 22 || Math.abs(t[1] - cy) >= 20)) ?? corners[0];
-  taken.push([tx, ty]);
-  const over = `<g class="shape-tag" data-shape="${shape.id}"><rect x="${(tx - 9).toFixed(1)}" y="${ty - 8}" width="18" height="16" rx="4" fill="var(--shape-line)"/>
-    <text x="${tx.toFixed(1)}" y="${ty + 4}" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--wood-2)">${shape.id}</text></g>`;
-  return { under, over };
+  if (!rows.length) return "";
+  const right = straighten(rows.map((w) => ({ y: w.y, x: w.right })), 1);
+  const left = straighten(rows.map((w) => ({ y: w.y, x: w.left })), -1);
+  const points = [[left[0].x, left[0].y], ...right.map((p) => [p.x, p.y]), ...left.slice(1).reverse().map((p) => [p.x, p.y])];
+  const colour = `var(--shape-${shape.id})`;
+  return `<path class="shape-outline" data-shape="${shape.id}" d="${roundedOutline(points, pad)}"
+    fill="${colour}" fill-opacity="0.13" stroke="${colour}" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="${SHAPE_DASH[shape.id]}"/>`;
+}
+
+/** The key under the fret numbers: a dot in each shape's colour, with its letter, under the fret the shape starts on.
+ *  Each is a button that picks its shape. No two shapes start on the same fret: their roots are 2 or more frets apart. */
+function shapeKey(shapes, picked, { mid, keyY }) {
+  return shapes.map((shape) => {
+    const colour = `var(--shape-${shape.id})`;
+    return `<g class="shape-key" data-act="shape" data-val="${shape.id}" role="button" tabindex="0" aria-pressed="${shape === picked}"
+      aria-label="The ${shape.id} shape, from fret ${shape.start}" opacity="${!picked || shape === picked ? 1 : 0.4}">
+      <circle cx="${mid(shape.start)}" cy="${keyY}" r="11" fill="${colour}" stroke="rgb(0 0 0 / 0.3)"/>
+      <text x="${mid(shape.start)}" y="${keyY + 4}" text-anchor="middle" font-size="12" font-weight="800" fill="var(--wood-2)">${shape.id}</text></g>`;
+  }).join("");
 }
 
 function cagedTab() {
@@ -534,16 +598,15 @@ function cagedTab() {
   const label = (n) => (state.labels === "notes" ? n.name : n.interval);
   const mark = (s, f) => {
     const own = shown.flatMap((shape) => shape.notes).find((n) => n.string === s && n.fret === f);
-    if (own) return { role: own.role, label: label(own) };
+    if (own) return { role: own.role, label: label(own), shared: shared.has(`${s},${f}`) };
     const tone = chord.tones.find((t) => t.pitch === T.pitchAt(s, f));
     return tone ? { role: tone.role, label: label(tone), faint: true } : null;
   };
   const shown = picked ? [picked] : shapes;
-  const overlay = (geometry) => {
-    const taken = [];
-    const drawn = shown.map((shape) => outline(shape, geometry, taken));
-    return { under: drawn.map((d) => d.under).join(""), over: drawn.map((d) => d.over).join("") };
-  };
+  // The notes neighbouring shapes share, where one links to the next: with one shape, those it shares either side.
+  const pairs = picked ? [[shapes[index - 1], picked], [picked, shapes[index + 1]]] : shapes.slice(0, -1).map((shape, i) => [shape, shapes[i + 1]]);
+  const shared = new Set(pairs.filter(([a, b]) => a && b).flatMap(([a, b]) => T.sharedNotes(a, b)).map((n) => `${n.string},${n.fret}`));
+  const overlay = (geometry) => ({ under: shown.map((shape) => outline(shape, geometry)).join(""), key: shapeKey(shapes, picked, geometry) });
   const prev = picked ? shapes[index - 1] : shapes.at(-1);
   const next = picked ? shapes[index + 1] : shapes[0];
   const step = (shape, name, face) => `<button class="pill" data-act="shape" ${shape ? `data-val="${shape.id}" aria-label="${name}: the ${shape.id} shape"` : "disabled"}>${face}</button>`;
@@ -723,6 +786,13 @@ function pickPlace(s, f) {
 
 // The arrow keys move between places on a tappable neck, without redrawing it; Enter and Space pick.
 document.addEventListener("keydown", (event) => {
+  const dot = event.target.closest?.(".shape-key");
+  if (dot && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    state.shape = dot.dataset.val;
+    render();
+    return;
+  }
   const el = event.target.closest?.(".place");
   if (!el) return;
   const [s, f] = placeOf(el);
@@ -809,7 +879,7 @@ async function start() {
   try {
     const result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "fretwork", version: "0.6.0" },
+      appInfo: { name: "fretwork", version: "0.7.0" },
       appCapabilities: {},
     });
     notify("ui/notifications/initialized", {});

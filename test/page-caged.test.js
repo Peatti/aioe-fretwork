@@ -16,14 +16,30 @@ const skip = !process.features.typescript
   ? `Node ${process.version} can't run the kit's TypeScript: use Node 24`
   : existsSync(KIT) ? false : `no AIOE checkout at ${AIOE}: set AIOE_HOME`;
 
-/** Each dot on the neck: what it says and whether it is faint. */
+/** Each dot on the neck: what it says, whether it is faint, and whether it is ringed as shared with a neighbour. */
 const dots = (frame) =>
-  frame.$$eval("#neck svg g:not(.shape-tag)", (gs) => gs.map((g) => ({ label: g.textContent.trim(), faint: g.getAttribute("opacity") !== "1" })));
+  frame.$$eval("#neck svg g.note", (gs) => gs.map((g) => ({
+    place: g.dataset.place, label: g.textContent.trim(), faint: g.getAttribute("opacity") !== "1", shared: !!g.querySelector(".shared"),
+  })));
 
-/** The shapes outlined on the neck: the letter on each tag, and each outline's dash pattern. */
+/** The places ringed as shared, sorted. */
+const sharedPlaces = async (frame) => (await dots(frame)).filter((d) => d.shared).map((d) => d.place).sort();
+
+/** The shapes outlined on the neck: each one's letter, colour and dash pattern. */
 const outlines = (frame) =>
   frame.$$eval("#neck .shape-outline", (ps) =>
-    ps.map((p) => ({ letter: document.querySelector(`#neck .shape-tag[data-shape="${p.dataset.shape}"]`).textContent.trim(), dash: p.getAttribute("stroke-dasharray") })));
+    ps.map((p) => ({ letter: p.dataset.shape, colour: getComputedStyle(p).stroke, dash: p.getAttribute("stroke-dasharray") })));
+
+/** The key under the neck: each dot's letter, whether it is pressed and faint, and the fret number it sits under. */
+const key = (frame) =>
+  frame.$$eval("#neck .shape-key", (gs) => {
+    const numbers = [...document.querySelectorAll("#neck .fret-num")];
+    return gs.map((g) => {
+      const x = Number(g.querySelector("circle").getAttribute("cx"));
+      const under = numbers.find((t) => Math.abs(Number(t.getAttribute("x")) - x) < 0.5);
+      return { letter: g.textContent.trim(), pressed: g.getAttribute("aria-pressed") === "true", faint: g.getAttribute("opacity") !== "1", fret: under ? Number(under.textContent) : null };
+    });
+  });
 
 /** Where the neck sits on the page. */
 const neckBox = (frame) =>
@@ -31,13 +47,6 @@ const neckBox = (frame) =>
     const r = el.getBoundingClientRect();
     return { top: Math.round(r.top + scrollY), height: Math.round(r.height), width: Math.round(r.width) };
   });
-
-/** Each shape tag's box on the neck, by its letter. */
-const tags = (frame) =>
-  frame.$$eval("#neck .shape-tag rect", (rects) => rects.map((r) => {
-    const b = r.getBoundingClientRect();
-    return { letter: r.parentNode.textContent.trim(), left: b.left, top: b.top, right: b.right, bottom: b.bottom };
-  }));
 
 /** Each tab's controls at their own height, not the shared cell's: the tallest sets where the neck sits. */
 const controlHeights = (frame) =>
@@ -82,30 +91,44 @@ test("the CAGED tab shows the key's five chord shapes and how they link up the n
       "from fret 0 C shape", "from fret 3 A shape", "from fret 5 G shape", "from fret 8 E shape", "from fret 10 D shape", "C major All five",
     ]);
 
-    // All five: every shape outlined, tagged with its letter and dashed its own way, so none relies on colour.
+    // All five: every shape outlined in its own colour and dashed its own way too, so none relies on colour.
     const all = await outlines(frame);
     assert.deepEqual(all.map((o) => o.letter), ["C", "A", "G", "E", "D"]);
+    assert.equal(new Set(all.map((o) => o.colour)).size, 5, "each shape has its own colour");
     assert.equal(new Set(all.map((o) => o.dash)).size, 5, "each shape has its own dash");
+    // The notes neighbouring shapes share are ringed: C–A, A–G, G–E and E–D, as "string,fret" (0 the high e).
+    assert.deepEqual(await sharedPlaces(frame), ["0,8", "1,5", "2,5", "3,10", "3,5", "4,3", "5,8"]);
     const below = frame.locator("#below");
     assert.match(await text(below), /The C shape and the A shape share the C on the A string, fret 3\./);
     assert.match(await text(below), /The D shape runs past the 12th fret: the C on the B string, fret 13 isn't drawn\./);
 
-    // In every key the five letter tags stand clear of each other.
-    for (let key = 0; key < 12; key++) {
-      await click(frame, "key", key);
-      const boxes = await tags(frame);
-      assert.equal(boxes.length, 5);
-      for (const a of boxes) for (const b of boxes) {
-        if (a === b) continue;
-        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        assert.ok(!overlap, `in key ${key} the ${a.letter} and ${b.letter} tags don't overlap`);
-      }
+    // In every key the key under the neck has the five shapes, each under the fret it starts on, as the picker says.
+    for (let pitch = 0; pitch < 12; pitch++) {
+      await click(frame, "key", pitch);
+      const starts = (await layer.locator(".shapes .chord").allInnerTexts()).slice(0, 5)
+        .map((t) => ({ letter: t.split("\n")[1].replace(" shape", ""), fret: Number(t.split("\n")[0].replace("from fret ", "")) }));
+      assert.deepEqual((await key(frame)).map(({ letter, fret }) => ({ letter, fret })), starts, `the key in key ${pitch}`);
     }
     await click(frame, "key", 0);
+    assert.ok((await key(frame)).every((k) => !k.pressed && !k.faint), "with All five no dot is pressed or faint");
+
+    // A dot in the key picks its shape, by tap and by keyboard.
+    await frame.locator('#neck .shape-key[data-val="E"]').click();
+    assert.equal(await layer.locator('.shapes .chord[aria-pressed="true"] b').innerText(), "E shape");
+    assert.deepEqual((await key(frame)).map((k) => `${k.letter}${k.pressed ? "!" : ""}${k.faint ? "~" : ""}`), ["C~", "A~", "G~", "E!", "D~"]);
+    await frame.getByRole("button", { name: "The G shape, from fret 5" }).focus();
+    await host.page.keyboard.press("Enter");
+    assert.equal(await layer.locator('.shapes .chord[aria-pressed="true"] b').innerText(), "G shape");
+    assert.equal(await frame.evaluate(() => document.activeElement.dataset.val), "G", "the focus stays on the dot");
+    // One shape rings what it shares with the shapes either side: the G shape with the A shape and the E shape.
+    assert.deepEqual(await sharedPlaces(frame), ["0,8", "1,5", "2,5", "3,5", "5,8"]);
+    await click(frame, "shape", "C");
+    assert.deepEqual(await sharedPlaces(frame), ["4,3"], "the lowest shape shares only with the one above");
 
     // One shape: its notes solid, the chord's other notes faint, each with its label.
     await click(frame, "shape", "A");
     assert.deepEqual((await outlines(frame)).map((o) => o.letter), ["A"]);
+    assert.deepEqual(await sharedPlaces(frame), ["1,5", "2,5", "3,5", "4,3"]);
     const a = await dots(frame);
     assert.deepEqual(a.filter((d) => !d.faint).map((d) => d.label).sort(), ["C", "C", "E", "G", "G"]);
     assert.ok(a.some((d) => d.faint), "the chord's other notes are faint");
