@@ -251,16 +251,16 @@ function triadsTab() {
         <button class="pill" data-act="scaleGhosts" ${pressed(state.scaleGhosts)}>Other scale notes</button>
       </div>
     </div>`;
-  return { top, mark, below: progressions(chords) };
+  return { top, mark, below: progressions() };
 }
 
 /** Common progressions in the key, as Nashville numbers over the chords they are here. A chord shows on the neck when tapped. */
-function progressions(chords) {
+function progressions() {
   const key = `${T.keyName(state.key, state.mode)} ${state.mode}`;
   const cards = T.PROGRESSIONS[state.mode].map((p) => {
     const columns = p.bars ?? p.degrees.length;
-    const steps = p.degrees.map((d) => {
-      const c = chords[d];
+    const steps = T.progressionChords(state.key, state.mode, p).map((c) => {
+      const d = c.degree;
       return `<button class="step" data-act="degree" data-val="${d}" ${pressed(d === state.degree)} title="Show ${c.name} on the neck">
         <span class="num">${c.nashville}</span><span class="name">${c.name}</span></button>`;
     });
@@ -285,8 +285,7 @@ function currentProgression() {
  *  what to mark on the neck. */
 function progressionView() {
   const prog = currentProgression();
-  const triads = T.triads(state.key, state.mode);
-  const chords = prog.degrees.map((d) => triads[d]);
+  const chords = T.progressionChords(state.key, state.mode, prog);
   const n = chords.length;
   const step = Math.min(state.step, n - 1), after = (step + 1) % n;
   const now = chords[step], next = chords[after];
