@@ -170,6 +170,15 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .play-steps .step[aria-current="step"] .num { color: var(--primary); }
 /* ---- Jam: the scale picker first on its row, and the bar grid under the neck, four bars to a line */
 .picker.first { margin-left: 0; }
+/* Scales per chord: shut, a pill beside the main scale; open, its own line of pickers, one per chord. */
+.per-chord { margin-left: 10px; }
+.per-chord summary { display: inline-block; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--field); font-size: 14px; cursor: pointer; }
+.per-chord summary .count { color: var(--muted-fg); }
+.per-chord[open] { flex-basis: 100%; margin-left: 0; }
+.per-chord-list { display: flex; flex-wrap: wrap; gap: 8px 4px; margin-top: 8px; }
+.per-chord-list .picker { margin-left: 0; margin-right: 10px; }
+.per-chord-list .label { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--fg); font-weight: 600; }
+.per-chord-list .chord-name { color: var(--muted-fg); font-weight: 400; }
 .bars { display: grid; gap: 6px; }
 .bar-line { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .bar.start { border-left: 4px solid var(--fg); }

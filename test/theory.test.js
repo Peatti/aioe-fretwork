@@ -476,3 +476,47 @@ test("the change cue: in the bar before each real change, the next chord's root,
   assert.deepEqual(T.changeCues(T.progressionChords(0, "major", { degrees: [0, 0] })), [null, null]);
   assert.deepEqual(T.changeCues(T.progressionChords(0, "major", { degrees: [0] })), [null]);
 });
+
+test("the scale for a bar: the main scale on the key, or the chord's own scale on its root", () => {
+  const prog = (mode, id) => T.PROGRESSIONS[mode].find((p) => p.id === id);
+  const shown = (key, mode, id, main, overrides) => {
+    const chords = T.progressionChords(key, mode, prog(mode, id));
+    return chords.map((_, bar) => T.barScale(key, chords, bar, main, overrides));
+  };
+  // No overrides: every bar the main scale on the key.
+  const plain = shown(9, "major", "blues", "minpent");
+  assert.equal(plain.length, 12);
+  for (const b of plain) {
+    assert.equal(b.id, "minpent");
+    assert.deepEqual(b.root, { pitch: 9, name: "A" });
+    assert.equal(names(b.notes), "A C D E G");
+    assert.equal(b.override, false);
+  }
+  assert.deepEqual(shown(9, "major", "blues", "minpent", {}).map((b) => b.id), plain.map((b) => b.id), "an empty set of overrides is none");
+
+  // An override on the 4: its bars (5, 6 and 10 of the slow change) D mixolydian, the rest the main scale on A.
+  const four = shown(9, "major", "blues", "minpent", { "4⁷": "mixolydian" });
+  four.forEach((b, i) => {
+    if ([4, 5, 9].includes(i)) {
+      assert.equal(b.id, "mixolydian", `bar ${i + 1}`);
+      assert.deepEqual(b.root, { pitch: 2, name: "D" });
+      assert.equal(names(b.notes), "D E F♯ G A B C");
+      assert.equal(b.notes[0].interval, "R");
+      assert.equal(b.override, true);
+    } else {
+      assert.equal(b.id, "minpent", `bar ${i + 1}`);
+      assert.equal(b.root.name, "A");
+    }
+  });
+  // An override on the 1 is rooted on the key, as the 1's root is.
+  assert.equal(names(shown(9, "major", "blues", "minpent", { "1⁷": "mixolydian" })[0].notes), "A B C♯ D E F♯ G");
+
+  // A key with flats: the 4 in F is B♭, and in E♭ the 4 is A♭, spelled as the key does, not as G♯.
+  assert.equal(names(shown(5, "major", "blues", "major", { "4⁷": "mixolydian" })[4].notes), "B♭ C D E♭ F G A♭");
+  const eFlat = shown(3, "major", "pop", "major", { 4: "dorian" });
+  assert.deepEqual(eFlat[3].root, { pitch: 8, name: "A♭" });
+  assert.equal(names(eFlat[3].notes), "A♭ B♭ C♭ D♭ E♭ F G♭");
+  assert.equal(names(eFlat[0].notes), "E♭ F G A♭ B♭ C D");
+  // A minor key: the ♭6 in C minor is A♭, in lydian A♭ B♭ C D E♭ F G.
+  assert.equal(names(shown(0, "minor", "minor-pop", "minor", { "♭6": "lydian" })[1].notes), "A♭ B♭ C D E♭ F G");
+});
