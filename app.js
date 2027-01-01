@@ -502,7 +502,7 @@ function jamTab() {
   const key = T.keyName(state.key, state.mode);
   const cue = jamCue();
   const shown = jamBarScale();
-  jamNeckDrawn = jamNeckKey(shown, cue);
+  jamNeckDrawn = jamNeckState(shown, cue);
   const mark = jamMark(shown, cue);
   const groups = [...new Set(T.SCALES.map((s) => s.group))];
   const chords = T.progressionChords(state.key, state.mode, prog);
@@ -515,13 +515,13 @@ function jamTab() {
       .join("")}</optgroup>`)
     .join("");
   // Each different chord once, in the order the form first plays it.
-  const different = chords.filter((c, i) => chords.findIndex((x) => x.nashville === c.nashville) === i);
-  const perChord = different.map((c) => `<label class="picker"><span class="label">${c.nashville} <span class="chord-name">${c.name}</span></span>
+  const uniqueChords = chords.filter((c, i) => chords.findIndex((x) => x.nashville === c.nashville) === i);
+  const perChord = uniqueChords.map((c) => `<label class="picker"><span class="label">${c.nashville} <span class="chord-name">${c.name}</span></span>
     <select data-act="jamChordScale" data-val="${c.nashville}" aria-label="Scale over ${c.nashville}, ${c.name}"><option value=""${own[c.nashville] ? "" : " selected"}>Main scale</option>${scaleOptions(own[c.nashville])}</select></label>`)
     .join("");
   const top = `
     <div class="head"><div><h1>Jam in ${key} ${state.mode}</h1>
-      <div class="sub">${prog.name}, with the ${T.keyName(state.key, T.flavourOf(state.scale))} ${def.name.toLowerCase()} scale on the neck</div></div>
+      <div class="sub">${prog.name}, over the ${T.keyName(state.key, T.flavourOf(state.scale))} ${def.name.toLowerCase()} scale${Object.keys(own).length ? ", with scales of their own over some chords" : ""}</div></div>
       ${legend(["R", ...(blue ? ["blue"] : []), ["other", "Scale notes"]], '<span><i class="dot ring-cue"></i>Next chord\'s root</span>')}</div>
     <div class="controls">
       ${keyRow(state.mode)}
@@ -551,11 +551,11 @@ function jamTab() {
   return { top, mark, below };
 }
 
-/** What Jam's neck was last drawn with (jamNeckKey), so it is drawn again only when that changes. */
+/** What Jam's neck was last drawn with (jamNeckState), so it is drawn again only when that changes. */
 let jamNeckDrawn = null;
 
 /** What Jam's neck shows, as a string: the scale, its root and the change cue's pitch. */
-const jamNeckKey = (shown, cue) => `${shown.id} ${shown.root.pitch} ${cue?.pitch ?? "-"}`;
+const jamNeckState = (shown, cue) => `${shown.id} ${shown.root.pitch} ${cue?.pitch ?? "-"}`;
 
 /** The scales per chord of Jam's progression: { chord's Nashville number: SCALES id }. */
 const jamChordScales = () => state.jamChordScales[jamProgression().id] ?? {};
@@ -564,7 +564,7 @@ const jamChordScales = () => state.jamChordScales[jamProgression().id] ?? {};
 function jamBarScale() {
   const pos = jam.position();
   const chords = T.progressionChords(state.key, state.mode, jamProgression());
-  const bar = pos && !pos.countIn ? pos.bar % chords.length : 0;
+  const bar = pos && !pos.countIn ? pos.bar : 0;
   return T.barScale(state.key, chords, bar, state.scale, jamChordScales());
 }
 
@@ -685,8 +685,8 @@ function showJamPosition() {
   if (state.tab !== "jam" || !$("jam-beats")) return;
   const cue = jamCue();
   const shown = jamBarScale();
-  if (jamNeckKey(shown, cue) !== jamNeckDrawn) {
-    jamNeckDrawn = jamNeckKey(shown, cue);
+  if (jamNeckState(shown, cue) !== jamNeckDrawn) {
+    jamNeckDrawn = jamNeckState(shown, cue);
     const box = $("neck"), scroll = box.scrollLeft;
     box.innerHTML = neck(jamMark(shown, cue));
     box.scrollLeft = scroll;
