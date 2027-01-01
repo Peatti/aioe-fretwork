@@ -1,4 +1,4 @@
-// Fretwork: a tab per topic (Triads, Scales, Arpeggios, CAGED, Intervals, Progressions, more to come), each with its controls above one shared neck, frets 0–12.
+// Fretwork: a tab per topic (Triads, Scales, Arpeggios, CAGED, Intervals, Progressions, Jam, more to come), each with its controls above one shared neck, frets 0–12.
 // theory.js does the music. This file speaks the host protocol of the apps spec (ui/initialize, then
 // ui/notifications/initialized, following the host's theme and style variables) and draws the screen. It keeps no
 // notes and asks for no brain branches: what you pick lives only while the app is open.
@@ -61,6 +61,7 @@ const TABS = [
   { id: "caged", name: "CAGED", draw: cagedTab },
   { id: "intervals", name: "Intervals", draw: intervalsTab },
   { id: "progressions", name: "Progressions", draw: progressionsTab },
+  { id: "jam", name: "Jam", draw: jamTab },
   { id: "finder", name: "Note finder", soon: "A quiz: a note name appears and you tap every place it lives on the neck, against the clock. Play with the natural notes, or all 12." },
 ];
 
@@ -69,7 +70,7 @@ const state = {
   key: 0,
   mode: "major", // Triads and Arpeggios: major or minor key
   degree: 0, // Triads and Arpeggios: which chord of the key, 0 = I
-  scale: "major", // Scales: a SCALES id
+  scale: "major", // Scales and Jam: a SCALES id, the main scale
   labels: "notes", // "notes" or "intervals"
   stringSet: "all", // Triads: "all" or a STRING_SETS id
   scaleGhosts: false, // Triads: show the key's other notes faintly
@@ -87,6 +88,7 @@ const state = {
   beatsPerChord: 4, // Progressions: 2 or 4
   showNext: false, // Progressions: outline the next chord's notes
   shapeSet: "all", // Progressions: "all" for the whole neck, or a STRING_SETS id for one close shape per chord
+  jamProgression: "three-chord", // Jam: a PROGRESSIONS id for the mode (the first of the mode's if it isn't one)
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
@@ -430,17 +432,24 @@ function goTo(step) {
   $("announce").textContent = $("announce").textContent === said ? `${said}\u00a0` : said;
 }
 
-function scalesTab() {
-  const def = T.SCALES.find((s) => s.id === state.scale);
-  const flavour = T.flavourOf(state.scale);
-  const notes = T.scale(state.key, state.scale).map((n) => ({
+/** A scale's notes on `pitch`, each with its role (the root, the blue note, with `chordTones` the 3rd and 5th, or
+ *  another note), and what to mark for them on the neck. */
+function scaleView(pitch, id, chordTones) {
+  const notes = T.scale(pitch, id).map((n) => ({
     ...n,
-    role: n.degree === 1 ? "R" : n.blue ? "blue" : state.chordTones && n.degree === 3 ? 3 : state.chordTones && n.degree === 5 ? 5 : "other",
+    role: n.degree === 1 ? "R" : n.blue ? "blue" : chordTones && n.degree === 3 ? 3 : chordTones && n.degree === 5 ? 5 : "other",
   }));
   const mark = (s, f) => {
     const n = notes.find((x) => x.pitch === T.pitchAt(s, f));
     return n ? { role: n.role, label: state.labels === "notes" ? n.name : n.interval } : null;
   };
+  return { notes, mark };
+}
+
+function scalesTab() {
+  const def = T.SCALES.find((s) => s.id === state.scale);
+  const flavour = T.flavourOf(state.scale);
+  const { notes, mark } = scaleView(state.key, state.scale, state.chordTones);
   const roles = ["R", ...(state.chordTones ? [3, 5] : []), ...(def.blue !== undefined ? ["blue"] : []), "other"];
   const groups = [...new Set(T.SCALES.map((s) => s.group))];
   const top = `
@@ -463,6 +472,53 @@ function scalesTab() {
       </div>
     </div>`;
   return { top, mark };
+}
+
+// ---- Jam: set up a progression to solo over, with the main scale on the neck. No playback yet: the neck shows bar 1's
+// scale and the bar grid under it shows the whole form.
+
+function jamProgression() {
+  const list = T.PROGRESSIONS[state.mode];
+  return list.find((p) => p.id === state.jamProgression) ?? list[0];
+}
+
+/** The bars a row in Jam's bar grid. */
+const BARS_A_LINE = 4;
+
+function jamTab() {
+  const prog = jamProgression();
+  const def = T.SCALES.find((s) => s.id === state.scale);
+  const key = T.keyName(state.key, state.mode);
+  const { mark } = scaleView(state.key, state.scale, false);
+  const groups = [...new Set(T.SCALES.map((s) => s.group))];
+  const top = `
+    <div class="head"><div><h1>Jam in ${key} ${state.mode}</h1>
+      <div class="sub">${prog.name}, with the ${T.keyName(state.key, T.flavourOf(state.scale))} ${def.name.toLowerCase()} scale on the neck</div></div>
+      ${legend(["R", ...(def.blue !== undefined ? ["blue"] : []), ["other", "Scale notes"]])}</div>
+    <div class="controls">
+      ${keyRow(state.mode)}
+      <div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}
+        <label class="picker"><span class="label">Progression</span><select data-act="jamProgression">${T.PROGRESSIONS[state.mode]
+          .map((p) => `<option value="${p.id}"${p === prog ? " selected" : ""}>${p.name}</option>`)
+          .join("")}</select></label></div>
+      <div class="row"><span class="label" id="jam-scale">Scale</span><span class="picker first"><select data-act="jamScale" aria-labelledby="jam-scale">${groups
+          .map((g) => `<optgroup label="${g}">${T.SCALES.filter((s) => s.group === g)
+            .map((s) => `<option value="${s.id}"${s.id === state.scale ? " selected" : ""}>${s.name}</option>`)
+            .join("")}</optgroup>`)
+          .join("")}</select></span></div>
+    </div>
+    <div class="toolbar">
+      <div class="row">${labelSwitch()}</div>
+    </div>`;
+  const chords = T.progressionChords(state.key, state.mode, prog);
+  const bar = (c, i) => `<li class="bar${i === 0 ? " start" : ""}" aria-label="Bar ${i + 1} of ${chords.length}${i === 0 ? ", the start" : ""}: ${c.nashville}, ${c.name}">
+    <span class="num">${c.nashville}</span><span class="name">${c.name}</span></li>`;
+  const lines = [];
+  for (let i = 0; i < chords.length; i += BARS_A_LINE) {
+    lines.push(`<ol class="bar-line" start="${i + 1}">${chords.slice(i, i + BARS_A_LINE).map((c, j) => bar(c, i + j)).join("")}</ol>`);
+  }
+  const below = `<section class="progs bars" aria-label="The bars">${lines.join("")}</section>`;
+  return { top, mark, below };
 }
 
 function arpeggiosTab() {
@@ -846,9 +902,13 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("change", (event) => {
-  if (event.target.dataset?.act !== "progression") return;
-  restart();
-  state.progression = event.target.value;
+  const act = event.target.dataset?.act;
+  if (act === "progression") {
+    restart();
+    state.progression = event.target.value;
+  } else if (act === "jamProgression") state.jamProgression = event.target.value;
+  else if (act === "jamScale") state.scale = event.target.value;
+  else return;
   render();
 });
 
