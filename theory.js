@@ -413,11 +413,26 @@
     return shapes;
   }
 
+  /** Tap tempo: the range in beats a minute, the longest gap in ms before the taps start again, and how many of the
+   *  last taps count. */
+  const TAP_TEMPO = { min: 40, max: 220, gap: 2000, taps: 4 };
+
+  /** The tempo tapped by `times`, tap times in ms, oldest first: the average interval between the last 4 taps since
+   *  the last gap of over 2 seconds, as a whole bpm within the range; null with fewer than 2 such taps. */
+  function tapTempo(times) {
+    let first = times.length - 1;
+    while (first > 0 && times[first] - times[first - 1] <= TAP_TEMPO.gap) first--;
+    const taps = times.slice(Math.max(first, times.length - TAP_TEMPO.taps));
+    if (taps.length < 2) return null;
+    const interval = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+    return Math.min(TAP_TEMPO.max, Math.max(TAP_TEMPO.min, Math.round(60000 / interval)));
+  }
+
   const FretworkTheory = {
     POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, progressionChords, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
     intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
-    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes,
+    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;

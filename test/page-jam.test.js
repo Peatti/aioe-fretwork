@@ -131,3 +131,75 @@ test("the Jam tab: key, progression and scale, the scale on the neck and the bar
     await host.teardown();
   }
 });
+
+test("the Jam tab's tempo: a number box, a slider and tap tempo, kept in step", { skip, timeout: 60_000 }, async () => {
+  const { startFakeHost } = await import(pathToFileURL(KIT).href);
+  const host = await startFakeHost({ app: APP, record: true });
+  const { frame, page } = host;
+  try {
+    await frame.getByText("Triads in C major").waitFor({ timeout: 10_000 });
+    await page.clock.install({ time: new Date("2027-01-01T00:00:00Z") });
+    await click(frame, "tab", "jam");
+    const layer = frame.locator(".layer:not([hidden])");
+    const box = layer.locator('[data-act="jamTempo"]');
+    const slider = layer.locator('[data-act="jamTempoSlider"]');
+    const tempo = async () => ({ box: await box.inputValue(), slider: await slider.inputValue() });
+    assert.deepEqual(await tempo(), { box: "80", slider: "80" }, "80 bpm to start");
+    assert.equal(await slider.getAttribute("min"), "40");
+    assert.equal(await slider.getAttribute("max"), "220");
+
+    // Typing a tempo moves the slider when it is committed.
+    await box.fill("132");
+    await box.press("Tab");
+    assert.deepEqual(await tempo(), { box: "132", slider: "132" });
+    assert.equal(await slider.getAttribute("aria-valuetext"), "132 beats a minute");
+
+    // Moving the slider updates the box.
+    await slider.focus();
+    await slider.press("ArrowRight");
+    assert.deepEqual(await tempo(), { box: "133", slider: "133" });
+    await slider.fill("90");
+    assert.deepEqual(await tempo(), { box: "90", slider: "90" });
+
+    // Out of range typing is clamped; nothing typed reverts.
+    await box.fill("300");
+    await box.press("Tab");
+    assert.deepEqual(await tempo(), { box: "220", slider: "220" });
+    await box.fill("12");
+    await box.press("Tab");
+    assert.deepEqual(await tempo(), { box: "40", slider: "40" });
+    await box.fill("");
+    await box.press("Tab");
+    assert.deepEqual(await tempo(), { box: "40", slider: "40" }, "a non-number reverts to the last good value");
+
+    // Tapping, on the fake clock, paused so only runFor moves it: one tap changes nothing, steady taps 500 ms apart
+    // set 120 bpm.
+    await page.clock.pauseAt(new Date("2027-01-01T01:00:00Z"));
+    const tap = layer.locator('[data-act="tap"]');
+    await tap.click();
+    assert.deepEqual(await tempo(), { box: "40", slider: "40" }, "one tap is not enough");
+    for (let i = 0; i < 3; i++) {
+      await page.clock.runFor(500);
+      await tap.click();
+    }
+    assert.deepEqual(await tempo(), { box: "120", slider: "120" });
+
+    // After a gap of over 2 seconds the taps start again: 750 ms apart is 80 bpm.
+    await page.clock.runFor(2500);
+    await tap.click();
+    assert.deepEqual(await tempo(), { box: "120", slider: "120" }, "the first tap after a gap changes nothing");
+    await page.clock.runFor(750);
+    await tap.click();
+    assert.deepEqual(await tempo(), { box: "80", slider: "80" });
+
+    // The tempo stays through a redraw.
+    await click(frame, "mode", "minor");
+    assert.deepEqual(await tempo(), { box: "80", slider: "80" });
+
+    assert.deepEqual(host.record.uncaught, []);
+    assert.deepEqual(host.record.refused, []);
+    assert.deepEqual(host.record.blocked, []);
+  } finally {
+    await host.teardown();
+  }
+});

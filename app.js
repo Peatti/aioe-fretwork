@@ -89,6 +89,7 @@ const state = {
   showNext: false, // Progressions: outline the next chord's notes
   shapeSet: "all", // Progressions: "all" for the whole neck, or a STRING_SETS id for one close shape per chord
   jamProgression: "three-chord", // Jam: a PROGRESSIONS id for the mode (the first of the mode's if it isn't one)
+  jamTempo: 80, // Jam: beats a minute, T.TAP_TEMPO.min to T.TAP_TEMPO.max
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
@@ -506,7 +507,7 @@ function jamTab() {
           .join("")}</select></span></div>
     </div>
     <div class="toolbar">
-      <div class="row">${labelSwitch()}</div>
+      <div class="row">${jamTempoControls()}${labelSwitch()}</div>
     </div>`;
   const chords = T.progressionChords(state.key, state.mode, prog);
   const bar = (c, i) => `<li class="bar${i === 0 ? " start" : ""}" aria-label="Bar ${i + 1} of ${chords.length}${i === 0 ? ", the start" : ""}: ${c.nashville}, ${c.name}">
@@ -517,6 +518,44 @@ function jamTab() {
   }
   const below = `<section class="progs bars" aria-label="The bars">${lines.join("")}</section>`;
   return { top, mark, below };
+}
+
+/** Jam's tempo: a number box, a slider and a Tap button, kept in step by setJamTempo. */
+const jamTempoControls = () => {
+  const { min, max } = T.TAP_TEMPO;
+  return `<span class="tempo" role="group" aria-label="Tempo">Tempo
+    <input type="number" class="tempo-box" data-act="jamTempo" min="${min}" max="${max}" step="1" value="${state.jamTempo}" aria-label="Tempo in beats a minute">
+    <input type="range" data-act="jamTempoSlider" min="${min}" max="${max}" step="1" value="${state.jamTempo}" aria-label="Tempo" aria-valuetext="${state.jamTempo} beats a minute">
+    bpm <button class="pill" data-act="tap">Tap</button></span>`;
+};
+
+/** Sets Jam's tempo and moves its box and slider to it, without a redraw, so the control in use keeps the focus. */
+function setJamTempo(bpm) {
+  state.jamTempo = bpm;
+  const box = document.querySelector('[data-act="jamTempo"]');
+  const slider = document.querySelector('[data-act="jamTempoSlider"]');
+  if (box) box.value = String(bpm);
+  if (slider) {
+    slider.value = String(bpm);
+    slider.setAttribute("aria-valuetext", `${bpm} beats a minute`);
+  }
+}
+
+/** Commits what is typed in Jam's tempo box: a number is rounded and clamped to the range, anything else reverts. */
+function commitJamTempo(box) {
+  const typed = box.value.trim() === "" ? NaN : Number(box.value);
+  setJamTempo(Number.isFinite(typed) ? Math.min(T.TAP_TEMPO.max, Math.max(T.TAP_TEMPO.min, Math.round(typed))) : state.jamTempo);
+}
+
+/** The times of the taps on Jam's Tap button since the last gap, the newest last, no more than count. */
+let taps = [];
+
+function tapJamTempo() {
+  const now = Date.now();
+  if (taps.length && now - taps[taps.length - 1] > T.TAP_TEMPO.gap) taps = [];
+  taps = [...taps, now].slice(-T.TAP_TEMPO.taps);
+  const bpm = T.tapTempo(taps);
+  if (bpm !== null) setJamTempo(bpm);
 }
 
 function arpeggiosTab() {
@@ -890,6 +929,7 @@ document.addEventListener("click", (event) => {
     case "openTriad": state.degree = Number(value); state.tab = "triads"; break;
     case "shape": state.shape = value; break;
     case "interval": state.interval = value; break;
+    case "tap": tapJamTempo(); return;
     case "place": {
       pickPlace(...placeOf(el));
       return;
@@ -905,14 +945,24 @@ document.addEventListener("change", (event) => {
     case "progression": restart(); state.progression = value; break;
     case "jamProgression": state.jamProgression = value; break;
     case "jamScale": state.scale = value; break;
+    case "jamTempo": commitJamTempo(event.target); return;
     default: return;
   }
   render();
 });
 
+// A typed tempo is committed on leaving the box too, so a value the browser counts as no change (a non-number) reverts.
+document.addEventListener("focusout", (event) => {
+  if (event.target.dataset?.act === "jamTempo") commitJamTempo(event.target);
+});
+
 // The tempo changes as the slider moves, without a redraw, so the slider keeps the focus and the pointer.
 document.addEventListener("input", (event) => {
   const el = event.target;
+  if (el.dataset?.act === "jamTempoSlider") {
+    setJamTempo(Number(el.value));
+    return;
+  }
   if (el.dataset?.act !== "tempo") return;
   state.tempo = Math.min(TEMPO.max, Math.max(TEMPO.min, Number(el.value)));
   el.setAttribute("aria-valuetext", `${state.tempo} beats a minute`);
