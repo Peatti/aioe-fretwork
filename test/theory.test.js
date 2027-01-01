@@ -399,3 +399,32 @@ test("what stays from one chord to the next: shared notes, and in close shapes t
   assert.deepEqual(T.sharedPlaces(c, f).map((p) => [p.name, p.string, p.fret]), [["C", 1, 1]], "the C on the B string, fret 1, stays put");
   assert.deepEqual(T.sharedPlaces(f, g), []);
 });
+
+test("tap tempo: steady taps give their bpm", () => {
+  assert.equal(T.tapTempo([0, 500, 1000, 1500]), 120);
+  assert.equal(T.tapTempo([0, 750]), 80);
+  assert.equal(T.tapTempo([1000, 1600, 2200]), 100);
+});
+
+test("tap tempo: fewer than 2 taps give null", () => {
+  assert.equal(T.tapTempo([]), null);
+  assert.equal(T.tapTempo([1234]), null);
+});
+
+test("tap tempo: a gap over 2 seconds starts again", () => {
+  assert.equal(T.tapTempo([0, 500, 1000, 3500]), null, "the tap after the gap is the first of a new run");
+  assert.equal(T.tapTempo([0, 500, 1000, 3500, 4100]), 100, "only the taps after the gap count");
+  assert.equal(T.tapTempo([0, 2000]), 40, "a gap of exactly 2 seconds still counts");
+});
+
+test("tap tempo: rounded to a whole bpm and clamped to 40–220", () => {
+  assert.equal(T.tapTempo([0, 700]), 86); // 85.71…
+  assert.equal(T.tapTempo([0, 100, 200]), 220); // 600 bpm
+  assert.equal(T.tapTempo([0, 1900]), 40); // 31.6 bpm
+  assert.deepEqual(T.TAP_TEMPO, { min: 40, max: 220, gap: 2000, taps: 4 });
+});
+
+test("tap tempo: only the last 4 taps count", () => {
+  // The first intervals are slow; the last three are 500 ms apart.
+  assert.equal(T.tapTempo([0, 1000, 2000, 2500, 3000, 3500]), 120);
+});

@@ -187,3 +187,5 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
   .intervals .chord small { display: none; }
   .shape th[scope="row"] { white-space: normal; }
 }
+.tempo .tempo-box { width: 4.5em; font: inherit; font-size: 14px; color: inherit; background: var(--field); border: 1px solid var(--border); border-radius: 8px; padding: 3px 6px; font-variant-numeric: tabular-nums; }
+.jam-tempo { margin-left: 0; }
