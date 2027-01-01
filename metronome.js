@@ -18,8 +18,9 @@
   }) {
     let timer = null;
     let first = null; // when the first click of the count-in sounds
-    let next = null; // the next beat to schedule: { time, countIn, bar, beat }
-    let queue = []; // beats scheduled whose time hasn't come yet, oldest first
+    let next = null; // the next beat to schedule: { countIn, bar, beat }
+    let last = null; // when the last beat scheduled sounds, or null before the first
+    let queue = []; // beats scheduled whose time hasn't come yet, oldest first: { time, countIn, bar, beat }
     let shown = null; // the beat whose time came last
 
     /** The beat after `p`: the next beat of its bar, or the first of the next bar, bar 1 after the count-in and after
@@ -30,14 +31,19 @@
       return { countIn: false, bar: p.bar + 1, beat: 0 };
     }
 
-    /** Schedules every click due within the lookahead, then shows the newest beat whose time has come. */
+    /** Schedules every click due within the lookahead, then shows the newest beat whose time has come. The gap before
+     *  a beat is taken at the tempo when it is scheduled, so a new tempo counts from the next beat. */
     function tick() {
       if (next === null) return;
       const t = now();
-      while (next.time < t + lookahead) {
-        onClick(next.time, next.beat === 0);
-        queue.push(next);
-        next = { ...after(next), time: next.time + 60 / tempo() };
+      for (;;) {
+        const time = last === null ? first : last + 60 / tempo();
+        if (time >= t + lookahead) break;
+        const beat = { ...next, time };
+        onClick(time, beat.beat === 0);
+        queue.push(beat);
+        last = time;
+        next = after(next);
       }
       let latest = null;
       while (queue.length && queue[0].time <= t) latest = queue.shift();
@@ -50,7 +56,8 @@
     function start() {
       stop();
       first = now() + lead;
-      next = { time: first, countIn: true, bar: 0, beat: 0 };
+      next = { countIn: true, bar: 0, beat: 0 };
+      last = null;
       timer = setTimer(tick, interval);
       tick();
     }
@@ -58,7 +65,7 @@
     function stop() {
       if (timer !== null) clearTimer(timer);
       timer = null;
-      first = next = shown = null;
+      first = next = last = shown = null;
       queue = [];
     }
 
@@ -76,7 +83,7 @@
       return { countIn: shown.countIn, bar: shown.bar, beat: shown.beat };
     }
 
-    return { start, stop, reform, tick, position, playing: () => next !== null, startsAt: () => first };
+    return { start, stop, reform, position, playing: () => next !== null, startsAt: () => first };
   }
 
   const FretworkMetronome = { BEATS, createMetronome };

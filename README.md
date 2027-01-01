@@ -15,7 +15,7 @@ The root is a rounded square on every tab, and every other note a circle, so the
 
 It follows the AIOE's apps spec 0.7. It keeps nothing in your brain and asks for no branches or connectors: what you pick lasts while the app is open.
 
-The Jam tab's click is the app's only sound. It is synthesised with Web Audio in the page, with no sound files and nothing loaded, which the spec's sandbox (scripts only) and content security policy allow: the policy limits what is fetched, and Web Audio fetches nothing. The audio starts with the Play press, as browsers' autoplay rules require.
+The Jam tab's click is the app's only sound. It is synthesised with Web Audio in the page, with no sound files and nothing loaded, which the spec's sandbox (scripts only) and content security policy allow: the policy limits what is fetched, and Web Audio fetches nothing. The audio starts with the Play press (or Space), a gesture in the app's own frame, as browsers' autoplay rules require; if the browser still refuses it, Jam plays on, silently.
 
 ## Install
 
@@ -30,7 +30,7 @@ In the AIOE's shell, open **Apps**, give this repository's URL, `https://github.
 | `metronome.js` | The Jam tab's metronome: the count-in, the bars and beats and their clicks, scheduled ahead on a clock it is given (the Web Audio clock in the app). No screen or sound, so it is tested on its own with a fake clock. |
 | `theory.js` | The music: scales, triads, seventh chords, the CAGED shapes, intervals, close shapes, the notes on each string and how to spell them. No protocol or screen, so it can be tested on its own. |
 | `fonts/` | Figtree, the AIOE's font, shipped with the app since it can load nothing from elsewhere ([SIL Open Font License](fonts/OFL.txt)). |
-| `test/` | Tests for `theory.js`, and page tests that open the app in the AIOE's fake host: `npm test`. The page tests need an AIOE checkout (`AIOE_HOME`, else `../AIOE`) with its packages and Chromium installed, and Node 24; without them they are skipped. |
+| `test/` | Tests for `theory.js` and `metronome.js`, and page tests that open the app in the AIOE's fake host: `npm test`. The page tests need an AIOE checkout (`AIOE_HOME`, else `../AIOE`) with its packages and Chromium installed, and Node 24; without them they are skipped. |
 
 ## Checking it against the spec
 

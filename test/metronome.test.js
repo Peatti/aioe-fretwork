@@ -64,11 +64,11 @@ test("a new tempo takes effect from the next beat, with no restart", () => {
   const lead = r.m.startsAt();
   r.at(lead + 0.001);
   r.opts.tempo = 120;
-  r.at(lead + 1.001);
-  r.at(lead + 1.6);
-  r.at(lead + 2.1);
+  r.at(lead + 0.45);
+  r.at(lead + 0.95);
+  r.at(lead + 1.45);
   const times = r.clicks.map(([t]) => Math.round((t - lead) * 1000) / 1000);
-  assert.deepEqual(times.slice(0, 4), [0, 1, 1.5, 2]);
+  assert.deepEqual(times.slice(0, 4), [0, 0.5, 1, 1.5], "the beat after the change comes at the new tempo");
 });
 
 test("stop goes back to the top; start counts in again", () => {
@@ -102,3 +102,4 @@ test("a shorter form while playing goes on from the top if the bar is past its e
   r.m.reform();
   assert.equal(r.label(r.m.position()), "bar 2 beat 1");
 });
+

@@ -4,6 +4,7 @@
 // notes and asks for no brain branches: what you pick lives only while the app is open.
 
 const T = FretworkTheory;
+const M = FretworkMetronome;
 
 // ---- The host protocol: JSON-RPC 2.0 over postMessage with the parent frame.
 
@@ -489,7 +490,7 @@ function scalesTab() {
 const BARS_A_LINE = 4;
 
 function jamTab() {
-  const prog = progressionFor(state.jamProgression);
+  const prog = jamProgression();
   const def = T.SCALES.find((s) => s.id === state.scale);
   const key = T.keyName(state.key, state.mode);
   const { mark } = scaleView(state.key, state.scale, false);
@@ -514,7 +515,6 @@ function jamTab() {
       <div class="row"><button class="pill play" data-act="jamPlay">${jam.playing()
         ? '<span aria-hidden="true">■ </span>Stop' : '<span aria-hidden="true">▶ </span>Play'}</button>${jamTempoControls()}${labelSwitch()}</div>
     </div>`;
-  jam.reform();
   const chords = T.progressionChords(state.key, state.mode, prog);
   const bar = (c, i) => `<li class="bar${i === 0 ? " start" : ""}" aria-label="Bar ${i + 1} of ${chords.length}${i === 0 ? ", the start" : ""}: ${c.nashville}, ${c.name}">
     <span class="num">${c.nashville}</span><span class="name">${c.name}</span></li>`;
@@ -532,59 +532,83 @@ function jamTab() {
 
 // ---- Jam's playback: the metronome (metronome.js) on the Web Audio clock, its clicks synthesised on that clock.
 
-const M = FretworkMetronome;
-
 /** The Web Audio context, made by the first Play press, as browsers' autoplay rules require. */
 let audio = null;
 
-/** The clock the metronome runs on, in seconds: the audio clock, or the page's if there is no Web Audio. A page test
- *  can put a clock of its own, { now() }, in window.__fretworkJamClock before pressing Play, to drive it fast. */
-const jamClock = () => window.__fretworkJamClock?.now() ?? (audio ? audio.currentTime : performance.now() / 1000);
+const pageClock = () => performance.now() / 1000;
+
+/** The clock this play runs on, in seconds: the audio clock, or the page's if there is no Web Audio or it is refused.
+ *  A page test can put a clock of its own, { now() }, in window.__fretworkJamClock before pressing Play, to drive it
+ *  fast, silently. */
+let jamClock = pageClock;
+
+/** Where this play's clicks go: a gain into the speakers, cut off on Stop so no click already scheduled sounds. */
+let out = null;
+
+const jamProgression = () => progressionFor(state.jamProgression);
 
 const jam = M.createMetronome({
-  now: jamClock,
+  now: () => jamClock(),
   tempo: () => state.jamTempo,
-  bars: () => progressionFor(state.jamProgression).degrees.length,
+  bars: () => jamProgression().degrees.length,
   onClick: click,
   onBeat: showJamPosition,
 });
 
 /** A metronome click at `time` on the audio clock: a short blip, beat 1 higher and louder. */
 function click(time, accent) {
-  if (!audio || window.__fretworkJamClock) return;
+  if (!out) return;
   const osc = audio.createOscillator();
   const gain = audio.createGain();
   osc.frequency.value = accent ? 1760 : 1100;
   gain.gain.setValueAtTime(accent ? 0.6 : 0.3, time);
   gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
-  osc.connect(gain).connect(audio.destination);
+  osc.connect(gain).connect(out);
   osc.start(time);
   osc.stop(time + 0.06);
 }
 
+/** Plays Jam from the count-in, on the audio clock, started (or made) here in the Play press. */
 function jamPlay() {
-  if (!audio && !window.__fretworkJamClock) {
+  const test = window.__fretworkJamClock;
+  jamClock = test ? () => test.now() : pageClock;
+  if (!test) {
     try {
-      audio = new AudioContext();
+      audio ??= new AudioContext();
     } catch {
       audio = null; // No Web Audio: it plays on the page's clock, silently.
     }
   }
-  audio?.resume().catch(() => {});
+  if (audio && !test) {
+    out = audio.createGain();
+    out.connect(audio.destination);
+    jamClock = () => audio.currentTime;
+    audio.resume().catch(() => {
+      // Refused: the audio clock wouldn't move, so it plays again from the count-in on the page's clock, silently.
+      out = null;
+      jamClock = pageClock;
+      if (jam.playing()) jam.start();
+    });
+  }
   jam.start();
 }
 
-/** Stops Jam's playback and goes back to bar 1. */
+/** Stops Jam's playback and goes back to bar 1, silencing any click already scheduled and resting the audio. */
 function jamStop() {
   jam.stop();
+  out?.disconnect();
+  out = null;
+  if (audio?.state === "running") audio.suspend().catch(() => {});
 }
 
+/** Play or Stop, from the button or Space. */
 function toggleJam() {
   if (jam.playing()) jamStop();
   else jamPlay();
   render();
 }
 
+/** "1 bar", "3 bars". */
 const barsAway = (n) => `${n} bar${n === 1 ? "" : "s"}`;
 
 /** Shows where the metronome is under Jam's neck: the current bar lit (none during the count-in, or when stopped), the
@@ -603,7 +627,7 @@ function showJamPosition() {
   $("jam-count-in").hidden = !counting;
   document.querySelectorAll("#jam-beats .beat-dot").forEach((el, i) => el.classList.toggle("on", i === beat));
   $("jam-beats").setAttribute("aria-label", pos === null ? "Stopped" : `${counting ? "Count-in, " : ""}${beat === null ? "starting" : `beat ${beat + 1} of ${M.BEATS}`}`);
-  const chords = T.progressionChords(state.key, state.mode, progressionFor(state.jamProgression));
+  const chords = T.progressionChords(state.key, state.mode, jamProgression());
   const { now, next, bars } = counting ? { now: null, next: chords[0], bars: 1 } : T.nowNext(chords, bar ?? 0);
   $("jam-now").innerHTML = [now ? `Now <b>${now.name}</b>` : "Count-in", next ? `Next <b>${next.name}</b> in ${barsAway(bars)}` : ""]
     .filter(Boolean).join(" · ");
@@ -1012,7 +1036,7 @@ document.addEventListener("click", (event) => {
   switch (el.dataset.act) {
     case "tab": if (value !== state.tab) { pause(); jamStop(); } state.tab = value; break;
     case "key": pause(); state.key = Number(value); state.start = null; state.focus = null; break;
-    case "mode": if (value !== state.mode) restart(); state.mode = value; break;
+    case "mode": if (value !== state.mode) restart(); state.mode = value; jam.reform(); break;
     case "prev": goTo(state.step - 1); break;
     case "next": goTo(state.step + 1); break;
     case "step": goTo(Number(value)); break;
@@ -1045,7 +1069,7 @@ document.addEventListener("change", (event) => {
   const value = event.target.value;
   switch (event.target.dataset?.act) {
     case "progression": restart(); state.progression = value; break;
-    case "jamProgression": state.jamProgression = value; break;
+    case "jamProgression": state.jamProgression = value; jam.reform(); break;
     case "jamScale": state.scale = value; break;
     case "jamTempo": commitJamTempo(event.target); return;
     default: return;
