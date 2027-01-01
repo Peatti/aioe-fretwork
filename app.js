@@ -204,8 +204,8 @@ function neck(mark, { tap, overlay, neckClass = "" } = {}) {
       } else {
         const ring = m.stays ? noteMark(m.role, mid(f), y(s), r + 4, `fill="none" stroke="var(--nut)" stroke-width="2.5"`)
           : m.shared ? noteMark(m.role, mid(f), y(s), r + 4, `class="shared" fill="none" stroke="var(--nut)" stroke-width="2" stroke-dasharray="3.5 2.5"`) : "";
-        // The cue ring sits outside the note, so it hides neither the root's square nor the label.
-        const cue = m.cue ? noteMark(m.role, mid(f), y(s), r + 5, `class="cue-ring" fill="none" stroke="var(--next)" stroke-width="4.5"`) : "";
+        // The cue ring sits outside the note, so it hides neither the root's square nor the label, and clears the next string's.
+        const cue = m.cue ? noteMark(m.role, mid(f), y(s), r + 4, `class="cue-ring" fill="none" stroke="var(--next)" stroke-width="4"`) : "";
         svg += `<g class="note${m.stays ? " stays" : ""}${m.cue ? " cue" : ""}" data-role="${m.role}" data-place="${s},${f}" opacity="${m.faint ? 0.28 : 1}">${ring}${cue}${noteMark(m.role, mid(f), y(s), r, `fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"`)}
           <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="${INK[m.role]}">${m.label}</text></g>`;
       }
@@ -648,7 +648,9 @@ function showJamPosition() {
   const cue = jamCue();
   if ((cue?.pitch ?? null) !== jamNeckCue) {
     jamNeckCue = cue?.pitch ?? null;
-    $("neck").innerHTML = neck(jamMark(cue));
+    const box = $("neck"), scroll = box.scrollLeft;
+    box.innerHTML = neck(jamMark(cue));
+    box.scrollLeft = scroll;
   }
   const pos = jam.position();
   const counting = pos?.countIn ?? false;

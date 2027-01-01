@@ -412,6 +412,11 @@ test("the Jam tab's change cue: the next chord's roots ringed in the bar before 
     const d = await waitCued(placesOf(2), "bar 4 rings every D");
     assert.ok(d.every((c) => c.role === "extra" && c.label === "D" && c.thick && c.under), "extra notes named D, the ring under the label");
     assert.equal(d.length, placesOf(2).length);
+    // With intervals as the labels, the extra notes are labelled as the key's 4.
+    await click(frame, "labels", "intervals");
+    const d4 = await waitCued(placesOf(2), "the cue stays through a redraw");
+    assert.ok(d4.every((c) => c.role === "extra" && c.label === "4"), "extra notes labelled 4");
+    await click(frame, "labels", "notes");
 
     // Bar 5: gone, and the D places are off the neck again.
     await bar(5);
@@ -432,9 +437,14 @@ test("the Jam tab's change cue: the next chord's roots ringed in the bar before 
     await layer.locator('[data-act="jamPlay"]').click();
     await waitCued([], "no cue after Stop");
 
-    // Dark theme: the cue colour is set.
+    // The cue colour follows the theme: a colour of its own in light and in dark.
+    const nextColour = () => frame.$eval(".legend .dot.ring-cue", (el) => getComputedStyle(el).boxShadow);
+    const light = await nextColour();
     await page.evaluate(() => window.__aioeHostSend({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { theme: "dark" } }));
-    assert.notEqual(await frame.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--next").trim()), "");
+    await frame.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "dark");
+    const dark = await nextColour();
+    assert.ok(/rgb|oklch|color/.test(light) && /rgb|oklch|color/.test(dark), `a colour in both themes: ${light} / ${dark}`);
+    assert.notEqual(light, dark, "lighter in the dark theme");
 
     assert.deepEqual(host.record.uncaught, []);
     assert.deepEqual(host.record.refused, []);
