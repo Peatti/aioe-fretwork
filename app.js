@@ -521,13 +521,13 @@ function jamTab() {
 }
 
 /** Jam's tempo: a number box, a slider and a Tap button, kept in step by setJamTempo. */
-const jamTempoControls = () => {
+function jamTempoControls() {
   const { min, max } = T.TAP_TEMPO;
-  return `<span class="tempo" role="group" aria-label="Tempo">Tempo
+  return `<span class="tempo jam-tempo" role="group" aria-labelledby="jam-tempo"><span id="jam-tempo">Tempo</span>
     <input type="number" class="tempo-box" data-act="jamTempo" min="${min}" max="${max}" step="1" value="${state.jamTempo}" aria-label="Tempo in beats a minute">
     <input type="range" data-act="jamTempoSlider" min="${min}" max="${max}" step="1" value="${state.jamTempo}" aria-label="Tempo" aria-valuetext="${state.jamTempo} beats a minute">
-    bpm <button class="pill" data-act="tap">Tap</button></span>`;
-};
+    bpm <button class="pill" data-act="jamTap">Tap</button></span>`;
+}
 
 /** Sets Jam's tempo and moves its box and slider to it, without a redraw, so the control in use keeps the focus. */
 function setJamTempo(bpm) {
@@ -547,13 +547,11 @@ function commitJamTempo(box) {
   setJamTempo(Number.isFinite(typed) ? Math.min(T.TAP_TEMPO.max, Math.max(T.TAP_TEMPO.min, Math.round(typed))) : state.jamTempo);
 }
 
-/** The times of the taps on Jam's Tap button since the last gap, the newest last, no more than count. */
+/** The times of the last taps on Jam's Tap button, the newest last; tapTempo finds any gap among them. */
 let taps = [];
 
 function tapJamTempo() {
-  const now = Date.now();
-  if (taps.length && now - taps[taps.length - 1] > T.TAP_TEMPO.gap) taps = [];
-  taps = [...taps, now].slice(-T.TAP_TEMPO.taps);
+  taps = [...taps, Date.now()].slice(-T.TAP_TEMPO.taps);
   const bpm = T.tapTempo(taps);
   if (bpm !== null) setJamTempo(bpm);
 }
@@ -929,7 +927,7 @@ document.addEventListener("click", (event) => {
     case "openTriad": state.degree = Number(value); state.tab = "triads"; break;
     case "shape": state.shape = value; break;
     case "interval": state.interval = value; break;
-    case "tap": tapJamTempo(); return;
+    case "jamTap": tapJamTempo(); return;
     case "place": {
       pickPlace(...placeOf(el));
       return;

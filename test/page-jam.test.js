@@ -175,7 +175,7 @@ test("the Jam tab's tempo: a number box, a slider and tap tempo, kept in step", 
     // Tapping, on the fake clock, paused so only runFor moves it: one tap changes nothing, steady taps 500 ms apart
     // set 120 bpm.
     await page.clock.pauseAt(new Date("2027-01-01T01:00:00Z"));
-    const tap = layer.locator('[data-act="tap"]');
+    const tap = layer.locator('[data-act="jamTap"]');
     await tap.click();
     assert.deepEqual(await tempo(), { box: "40", slider: "40" }, "one tap is not enough");
     for (let i = 0; i < 3; i++) {
