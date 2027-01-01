@@ -76,10 +76,10 @@
     return LETTERS[letter] + accidentals(d);
   }
 
-  /** The notes of a scale on `pitch`, in order: `{ degree, pitch, name, interval, blue }`. */
-  function scale(pitch, id) {
+  /** The notes of a scale on `pitch`, in order: `{ degree, pitch, name, interval, blue }`. Its root is spelled
+   *  `rootName` if given (as a chord's root is spelled in its key), else as a key on `pitch` with the scale's 3rd. */
+  function scale(pitch, id, rootName = keyName(pitch, flavourOf(id))) {
     const def = scaleDef(id);
-    const rootName = keyName(pitch, flavourOf(id));
     const rootLetter = LETTERS.indexOf(rootName[0]);
     return def.steps.map(([degree, semis]) => {
       const p = mod12(pitch + semis);
@@ -448,11 +448,26 @@
     });
   }
 
+  /** The scale shown over a bar of a progression's `chords` (as progressionChords gives them) in the key on `key`:
+   *  the `main` scale (a SCALES id) on the key, unless `overrides` (chord's Nashville number, as "4⁷", → SCALES id)
+   *  gives one for the bar's chord, which is then rooted on that chord's root, spelled as the key spells it.
+   *  `{ id, root: { pitch, name }, notes, override }`, `notes` as `scale` gives them. */
+  function barScale(key, chords, bar, main, overrides = {}) {
+    const chord = chords[bar];
+    const id = overrides[chord.nashville];
+    if (!id) {
+      const notes = scale(key, main);
+      return { id: main, root: { pitch: notes[0].pitch, name: notes[0].name }, notes, override: false };
+    }
+    const { pitch, name } = chord.tones[0];
+    return { id, root: { pitch, name }, notes: scale(pitch, id, name), override: true };
+  }
+
   const FretworkTheory = {
     POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, progressionChords, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
     intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
-    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo, nowNext, changeCues,
+    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo, nowNext, changeCues, barScale,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;

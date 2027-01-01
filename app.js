@@ -94,6 +94,8 @@ const state = {
   shapeSet: "all", // Progressions: "all" for the whole neck, or a STRING_SETS id for one close shape per chord
   jamProgression: "three-chord", // Jam: a PROGRESSIONS id for the mode (the first of the mode's if it isn't one)
   jamTempo: 80, // Jam: beats a minute, T.TAP_TEMPO.min to T.TAP_TEMPO.max
+  jamChordScales: {}, // Jam: each progression's scales per chord, by its id: { chord's Nashville number: SCALES id }
+  jamChordScalesOpen: false, // Jam: the Scales per chord section is open
 };
 
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
@@ -445,8 +447,8 @@ function goTo(step) {
 
 /** A scale's notes on `pitch`, each with its role (the root, the blue note, with `chordTones` the 3rd and 5th, or
  *  another note), and what to mark for them on the neck. */
-function scaleView(pitch, id, chordTones) {
-  const notes = T.scale(pitch, id).map((n) => ({
+function scaleView(pitch, id, chordTones, rootName) {
+  const notes = T.scale(pitch, id, rootName).map((n) => ({
     ...n,
     role: n.degree === 1 ? "R" : n.blue ? "blue" : chordTones && n.degree === 3 ? 3 : chordTones && n.degree === 5 ? 5 : "other",
   }));
@@ -486,9 +488,10 @@ function scalesTab() {
 }
 
 // ---- Jam: set up a progression to solo over, with the main scale on the neck, and play it: a count-in, then the form
-// looping with a metronome click, until stopped. The neck shows the main scale (scales per chord come later); under it,
-// the bar grid, the beat dots and the Now / Next line follow the metronome's beats (showJamPosition) without a redraw.
-// In the bar before a change the next chord's roots are ringed on the neck, which alone is drawn again for it.
+// looping with a metronome click, until stopped. Any chord of the progression can have a scale of its own, rooted on
+// the chord's root; the neck shows the bar's scale (bar 1's when stopped or counting in). Under it, the bar grid, the
+// beat dots and the Now / Next line follow the metronome's beats (showJamPosition) without a redraw. In the bar before a
+// change the next chord's roots are ringed on the neck, which alone is drawn again for that, or for a change of scale.
 
 /** The bars to a line in Jam's bar grid, whatever the form. */
 const BARS_A_LINE = 4;
@@ -498,30 +501,42 @@ function jamTab() {
   const def = T.SCALES.find((s) => s.id === state.scale);
   const key = T.keyName(state.key, state.mode);
   const cue = jamCue();
-  jamNeckCue = cue?.pitch ?? null;
-  const mark = jamMark(cue);
+  const shown = jamBarScale();
+  jamNeckDrawn = jamNeckKey(shown, cue);
+  const mark = jamMark(shown, cue);
   const groups = [...new Set(T.SCALES.map((s) => s.group))];
+  const chords = T.progressionChords(state.key, state.mode, prog);
+  const own = jamChordScales();
+  const blue = [state.scale, ...Object.values(own)].some((id) => T.SCALES.find((s) => s.id === id).blue !== undefined);
+  /** The scale options, grouped, `current` selected. */
+  const scaleOptions = (current) => groups
+    .map((g) => `<optgroup label="${g}">${T.SCALES.filter((s) => s.group === g)
+      .map((s) => `<option value="${s.id}"${s.id === current ? " selected" : ""}>${s.name}</option>`)
+      .join("")}</optgroup>`)
+    .join("");
+  // Each different chord once, in the order the form first plays it.
+  const different = chords.filter((c, i) => chords.findIndex((x) => x.nashville === c.nashville) === i);
+  const perChord = different.map((c) => `<label class="picker"><span class="label">${c.nashville} <span class="chord-name">${c.name}</span></span>
+    <select data-act="jamChordScale" data-val="${c.nashville}" aria-label="Scale over ${c.nashville}, ${c.name}"><option value=""${own[c.nashville] ? "" : " selected"}>Main scale</option>${scaleOptions(own[c.nashville])}</select></label>`)
+    .join("");
   const top = `
     <div class="head"><div><h1>Jam in ${key} ${state.mode}</h1>
       <div class="sub">${prog.name}, with the ${T.keyName(state.key, T.flavourOf(state.scale))} ${def.name.toLowerCase()} scale on the neck</div></div>
-      ${legend(["R", ...(def.blue !== undefined ? ["blue"] : []), ["other", "Scale notes"]], '<span><i class="dot ring-cue"></i>Next chord\'s root</span>')}</div>
+      ${legend(["R", ...(blue ? ["blue"] : []), ["other", "Scale notes"]], '<span><i class="dot ring-cue"></i>Next chord\'s root</span>')}</div>
     <div class="controls">
       ${keyRow(state.mode)}
       <div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}
         <label class="picker"><span class="label">Progression</span><select data-act="jamProgression">${T.PROGRESSIONS[state.mode]
           .map((p) => `<option value="${p.id}"${p === prog ? " selected" : ""}>${p.name}</option>`)
           .join("")}</select></label></div>
-      <div class="row"><span class="label" id="jam-scale">Scale</span><span class="picker first"><select data-act="jamScale" aria-labelledby="jam-scale">${groups
-          .map((g) => `<optgroup label="${g}">${T.SCALES.filter((s) => s.group === g)
-            .map((s) => `<option value="${s.id}"${s.id === state.scale ? " selected" : ""}>${s.name}</option>`)
-            .join("")}</optgroup>`)
-          .join("")}</select></span></div>
+      <div class="row"><span class="label" id="jam-scale">Scale</span><span class="picker first"><select data-act="jamScale" aria-labelledby="jam-scale">${scaleOptions(state.scale)}</select></span>
+        <details class="per-chord"${state.jamChordScalesOpen ? " open" : ""}><summary>Scales per chord${Object.keys(own).length ? ` <span class="count">(${Object.keys(own).length} set)</span>` : ""}</summary>
+          <div class="per-chord-list">${perChord}</div></details></div>
     </div>
     <div class="toolbar">
       <div class="row"><button class="pill play" data-act="jamPlay">${jam.playing()
         ? '<span aria-hidden="true">■ </span>Stop' : '<span aria-hidden="true">▶ </span>Play'}</button>${jamTempoControls()}${labelSwitch()}</div>
     </div>`;
-  const chords = T.progressionChords(state.key, state.mode, prog);
   const bar = (c, i) => `<li class="bar${i === 0 ? " start" : ""}" aria-label="Bar ${i + 1} of ${chords.length}${i === 0 ? ", the start" : ""}: ${c.nashville}, ${c.name}">
     <span class="num">${c.nashville}</span><span class="name">${c.name}</span></li>`;
   const lines = [];
@@ -536,8 +551,31 @@ function jamTab() {
   return { top, mark, below };
 }
 
-/** The pitch of the change cue Jam's neck was last drawn with, or null, so it is drawn again only when that changes. */
-let jamNeckCue = null;
+/** What Jam's neck was last drawn with (jamNeckKey), so it is drawn again only when that changes. */
+let jamNeckDrawn = null;
+
+/** What Jam's neck shows, as a string: the scale, its root and the change cue's pitch. */
+const jamNeckKey = (shown, cue) => `${shown.id} ${shown.root.pitch} ${cue?.pitch ?? "-"}`;
+
+/** The scales per chord of Jam's progression: { chord's Nashville number: SCALES id }. */
+const jamChordScales = () => state.jamChordScales[jamProgression().id] ?? {};
+
+/** The scale Jam's neck shows now (as T.barScale gives it): the playing bar's, or bar 1's when stopped or counting in. */
+function jamBarScale() {
+  const pos = jam.position();
+  const chords = T.progressionChords(state.key, state.mode, jamProgression());
+  const bar = pos && !pos.countIn ? pos.bar % chords.length : 0;
+  return T.barScale(state.key, chords, bar, state.scale, jamChordScales());
+}
+
+/** Sets (or, with "", clears) the scale over one chord of Jam's progression. */
+function setJamChordScale(nashville, id) {
+  const progId = jamProgression().id;
+  const own = { ...jamChordScales() };
+  if (id) own[nashville] = id;
+  else delete own[nashville];
+  state.jamChordScales = { ...state.jamChordScales, [progId]: own };
+}
 
 /** Jam's change cue now: the next chord's root (a chord tone, `{ pitch, name }`) while playing in the bar before a
  *  change, else null, as during the count-in or when stopped. */
@@ -547,12 +585,12 @@ function jamCue() {
   return T.changeCues(T.progressionChords(state.key, state.mode, jamProgression()))[pos.bar] ?? null;
 }
 
-/** What Jam's neck marks: the main scale, and with a `cue` every place holding its pitch ringed, as an extra note if
- *  the scale doesn't hold it. */
-function jamMark(cue) {
-  const { mark } = scaleView(state.key, state.scale, false);
+/** What Jam's neck marks: the `shown` scale (as jamBarScale gives it), and with a `cue` every place holding its pitch
+ *  ringed, as an extra note, labelled from the scale's root, if the scale doesn't hold it. */
+function jamMark(shown, cue) {
+  const { mark } = scaleView(shown.root.pitch, shown.id, false, shown.root.name);
   if (!cue) return mark;
-  const extra = { role: "extra", label: state.labels === "notes" ? cue.name : T.intervalBetween(state.key, cue.pitch).short };
+  const extra = { role: "extra", label: state.labels === "notes" ? cue.name : T.intervalBetween(shown.root.pitch, cue.pitch).short };
   return (s, f) => {
     const m = mark(s, f);
     return T.pitchAt(s, f) === cue.pitch ? { ...(m ?? extra), cue: true } : m;
@@ -646,10 +684,11 @@ const barsAway = (n) => `${n} bar${n === 1 ? "" : "s"}`;
 function showJamPosition() {
   if (state.tab !== "jam" || !$("jam-beats")) return;
   const cue = jamCue();
-  if ((cue?.pitch ?? null) !== jamNeckCue) {
-    jamNeckCue = cue?.pitch ?? null;
+  const shown = jamBarScale();
+  if (jamNeckKey(shown, cue) !== jamNeckDrawn) {
+    jamNeckDrawn = jamNeckKey(shown, cue);
     const box = $("neck"), scroll = box.scrollLeft;
-    box.innerHTML = neck(jamMark(cue));
+    box.innerHTML = neck(jamMark(shown, cue));
     box.scrollLeft = scroll;
   }
   const pos = jam.position();
@@ -1108,11 +1147,17 @@ document.addEventListener("change", (event) => {
     case "progression": restart(); state.progression = value; break;
     case "jamProgression": state.jamProgression = value; jam.reform(); break;
     case "jamScale": state.scale = value; break;
+    case "jamChordScale": setJamChordScale(event.target.dataset.val, value); break;
     case "jamTempo": commitJamTempo(event.target); return;
     default: return;
   }
   render();
 });
+
+// The Scales per chord section stays open or shut through a redraw. (A toggle event doesn't bubble.)
+document.addEventListener("toggle", (event) => {
+  if (event.target.classList?.contains("per-chord")) state.jamChordScalesOpen = event.target.open;
+}, true);
 
 // A typed tempo is committed on leaving the box too, so a value the browser counts as no change (a non-number) reverts.
 document.addEventListener("focusout", (event) => {

@@ -453,3 +453,106 @@ test("the Jam tab's change cue: the next chord's roots ringed in the bar before 
     await host.teardown();
   }
 });
+
+test("the Jam tab's scales per chord: the 4's own scale on its root in its bars, the main scale elsewhere", { skip, timeout: 60_000 }, async () => {
+  const T = require("../theory.js");
+  const { startFakeHost } = await import(pathToFileURL(KIT).href);
+  const host = await startFakeHost({ app: APP, record: true });
+  const { frame } = host;
+  try {
+    await frame.getByText("Triads in C major").waitFor({ timeout: 10_000 });
+    await click(frame, "tab", "jam");
+    const layer = frame.locator(".layer:not([hidden])");
+    // The slow-change blues in A, the A minor pentatonic as the main scale.
+    await click(frame, "key", 9);
+    await layer.locator('[data-act="jamProgression"]').selectOption("blues");
+    await layer.locator('[data-act="jamScale"]').selectOption("minpent");
+
+    // Shut to start; open, it lists each different chord once, each on Main scale.
+    const section = layer.locator("details.per-chord");
+    assert.equal(await section.getAttribute("open"), null, "shut to start");
+    await section.locator("summary").click();
+    const pickers = section.locator('select[data-act="jamChordScale"]');
+    assert.deepEqual(await pickers.evaluateAll((els) => els.map((el) => el.dataset.val)), ["1⁷", "4⁷", "5⁷"]);
+    assert.deepEqual(await pickers.evaluateAll((els) => els.map((el) => el.selectedOptions[0].textContent)), ["Main scale", "Main scale", "Main scale"]);
+    assert.equal(await pickers.nth(1).getAttribute("aria-label"), "Scale over 4⁷, D7");
+
+    // D mixolydian over the 4. Stopped, the neck shows bar 1's scale: still A minor pentatonic.
+    await pickers.nth(1).selectOption("mixolydian");
+    assert.notEqual(await section.getAttribute("open"), null, "stays open through the redraw");
+    assert.equal(await pickers.nth(1).inputValue(), "mixolydian");
+    const stopped = await marks(frame);
+    assert.deepEqual([stopped.notes, stopped.roots], [["A", "C", "D", "E", "G"], ["A"]]);
+
+    await frame.evaluate(() => { window.__fretworkJamClock = { t: 0, now() { return this.t; } }; });
+    const box = layer.locator('[data-act="jamTempo"]');
+    await box.fill("60");
+    await box.press("Tab");
+    const at = (beats) => frame.evaluate((t) => { window.__fretworkJamClock.t = t; }, 0.05 + beats + 0.001);
+    const bar = (n) => at(4 + (n - 1) * 4);
+    const placesOf = (pitch) => {
+      const out = [];
+      T.STRINGS.forEach((_, s) => { for (let f = 0; f <= T.FRETS; f++) if (T.pitchAt(s, f) === pitch) out.push(`${s},${f}`); });
+      return out.sort();
+    };
+    /** The neck's notes, roots and root-square places, once its roots are `roots`. */
+    const waitRoots = async (roots, message) => {
+      let last;
+      for (let i = 0; i < 100; i++) {
+        last = await marks(frame);
+        if (JSON.stringify(last.roots) === JSON.stringify(roots)) {
+          const squares = await frame.$$eval('#neck g.note[data-role="R"]', (gs) => gs.filter((g) => g.querySelector("rect")).map((g) => g.dataset.place).sort());
+          return { ...last, squares };
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.deepEqual(last.roots, roots, message);
+    };
+
+    await layer.locator('[data-act="jamPlay"]').click();
+    await bar(1);
+    await frame.locator('#below .bar[aria-current="true"]').waitFor();
+    assert.deepEqual((await waitRoots(["A"], "bar 1")).notes, ["A", "C", "D", "E", "G"]);
+
+    // Bar 5, the 4 chord: D mixolydian, its root square on every D.
+    await bar(5);
+    const d = await waitRoots(["D"], "bar 5 roots the neck on D");
+    assert.deepEqual(d.notes, ["A", "B", "C", "D", "E", "F♯", "G"]);
+    assert.deepEqual(d.squares, placesOf(2));
+    // With intervals, labelled from D.
+    await click(frame, "labels", "intervals");
+    assert.deepEqual((await waitRoots(["R"], "intervals from D")).notes, ["2", "3", "4", "5", "6", "R", "♭7"]);
+    await click(frame, "labels", "notes");
+
+    // Bar 6, before A7: the cue rings the As on D mixolydian.
+    await bar(6);
+    await waitRoots(["D"], "bar 6 is still the 4");
+    let cued;
+    for (let i = 0; i < 100; i++) {
+      cued = await frame.$$eval("#neck g.note.cue", (gs) => gs.map((g) => `${g.dataset.place} ${g.dataset.role}`).sort());
+      if (cued.length) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.deepEqual(cued, placesOf(9).map((p) => `${p} other`).sort(), "the cue on top of the chord's scale");
+
+    // Bar 7, the 1: back to the main scale on A.
+    await bar(7);
+    assert.deepEqual((await waitRoots(["A"], "bar 7 back on A")).notes, ["A", "C", "D", "E", "G"]);
+
+    // Overrides are kept per progression: the pop progression has none, and the blues keeps its own.
+    await layer.locator('[data-act="jamPlay"]').click();
+    await layer.locator('[data-act="jamProgression"]').selectOption("pop");
+    assert.deepEqual(await pickers.evaluateAll((els) => els.map((el) => `${el.dataset.val} ${el.value}`)), ["1 ", "5 ", "6m ", "4 "]);
+    await layer.locator('[data-act="jamProgression"]').selectOption("blues");
+    assert.deepEqual(await pickers.evaluateAll((els) => els.map((el) => `${el.dataset.val} ${el.value}`)), ["1⁷ ", "4⁷ mixolydian", "5⁷ "]);
+    // Back to Main scale clears it.
+    await pickers.nth(1).selectOption("");
+    assert.equal(await pickers.nth(1).inputValue(), "");
+
+    assert.deepEqual(host.record.uncaught, []);
+    assert.deepEqual(host.record.refused, []);
+    assert.deepEqual(host.record.blocked, []);
+  } finally {
+    await host.teardown();
+  }
+});
