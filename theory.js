@@ -154,7 +154,7 @@
     { id: "5-9", from: 5, to: 9 }, { id: "8-12", from: 8, to: 12 },
   ];
 
-  /** Common progressions, as degrees of the key (0 = the 1 chord), using only the key's own triads.
+  /** Common progressions, as degrees of the key (0 = the 1 chord), built on the key's own triads.
    *  `bars` is how many chords to a line when they are shown, for forms like the 12-bar blues. `dominant7` names every
    *  chord as a dominant 7th (A7, D7, E7 in A), as the major blues plays them; see `progressionChords`. */
   const PROGRESSIONS = {
@@ -178,15 +178,16 @@
     ],
   };
 
-  /** The chords of a progression in a key, one per step, as `triads` gives them. In a `dominant7` form each is named
-   *  and numbered as a dominant 7th (A7 and 1⁷ rather than A and 1); its `tones` stay the triad's root, 3rd and 5th. */
+  /** The chords of a progression in a key, one per step, as `triads` gives them. In a `dominant7` form (its chords all
+   *  major triads) each is named and numbered as a dominant 7th: A7 and 1⁷ rather than A and 1, `quality` "7". Its
+   *  `tones` stay the triad's root, 3rd and 5th, the notes shown and played. */
   function progressionChords(pitch, mode, prog) {
     const chords = triads(pitch, mode);
     return prog.degrees.map((d) => {
       const c = chords[d];
       if (!prog.dominant7) return c;
-      const root = c.tones[0].name, number = c.nashville.replace(/[m°+]$/, "");
-      return { ...c, name: root + "7", nashville: number + "⁷" };
+      if (c.quality !== "major") throw new Error(`${prog.id}: a dominant 7th on the ${c.nashville} chord, which isn't major`);
+      return { ...c, name: c.name + "7", nashville: c.nashville + "⁷", quality: "7" };
     });
   }
 

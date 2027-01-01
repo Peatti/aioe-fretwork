@@ -102,6 +102,7 @@ test("common progressions, by degree, for major and minor keys", () => {
 
 test("the 12-bar blues forms, with the major ones named as dominant 7ths", () => {
   const prog = (mode, id) => T.PROGRESSIONS[mode].find((p) => p.id === id);
+  // Degrees as numbers, four bars to a line: "1 1 1 1 | 4 4 1 1 | 5 4 1 5".
   const bars = (p) => p.degrees.map((d) => d + 1).join(" ").replace(/(\d \d \d \d) /g, "$1 | ");
   assert.equal(bars(prog("major", "quick-change")), "1 4 1 1 | 4 4 1 1 | 5 4 1 5");
   assert.equal(bars(prog("major", "blues")), "1 1 1 1 | 4 4 1 1 | 5 4 1 5");
@@ -117,6 +118,8 @@ test("the 12-bar blues forms, with the major ones named as dominant 7ths", () =>
   assert.equal(names(6, "major", "quick-change"), "F♯7 B7 F♯7 F♯7 B7 B7 F♯7 F♯7 C♯7 B7 F♯7 C♯7");
   assert.deepEqual([...new Set(chords(9, "major", "quick-change").map((c) => c.nashville))], ["1⁷", "4⁷", "5⁷"]);
   assert.deepEqual(chords(9, "major", "blues")[0].tones.map((t) => t.name), ["A", "C♯", "E"], "still played as the triad");
+  assert.ok(chords(9, "major", "blues").every((c) => c.quality === "7"));
+  assert.throws(() => T.progressionChords(9, "minor", { ...prog("minor", "minor-blues"), dominant7: true }), /isn't major/);
 
   // The minor blues keeps its minor chords, and other forms their triads.
   assert.equal(names(9, "minor", "minor-blues"), "Am Am Am Am Dm Dm Am Am F Em Am Em");
