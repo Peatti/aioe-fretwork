@@ -99,8 +99,8 @@ const state = {
 // ---- Drawing helpers. Everything drawn comes from theory.js or the lists above, never from outside, so it is safe
 // to build as markup.
 
-const FILL = { R: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "var(--seventh)", other: "var(--other)", blue: "var(--blue-note)" };
-const INK = { R: "#fff", 3: "#2a1d00", 5: "#fff", 7: "#fff", other: "#fff", blue: "#fff" };
+const FILL = { R: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "var(--seventh)", other: "var(--other)", blue: "var(--blue-note)", extra: "var(--bg)" };
+const INK = { R: "#fff", 3: "#2a1d00", 5: "#fff", 7: "#fff", other: "#fff", blue: "#fff", extra: "var(--fg)" };
 const LEGEND_TEXT = { R: "Root", 3: "Third", 5: "Fifth", 7: "Seventh", blue: "Blue note", other: "Other scale notes" };
 
 /** The colours in use: each a role, or [role, text] to name it otherwise. Then any `extra` items as markup. */
@@ -154,8 +154,9 @@ const placeName = (s, f) => `${stringName(s)}, ${f === 0 ? "open" : `fret ${f}`}
 
 /** The neck as SVG, high e at the top. `mark(string, fret)` gives a dot to draw there, or null: `{ role, label }`, and
  *  `faint`, `ghost`, `outline` (a next chord's note), `ring` (circled, as a starting note is), `stays` (circled, as a
- *  note the next chord keeps is), `shared` (ringed with a dashed line, as a note two CAGED shapes share is) or `say`
- *  (what to add to the place's spoken name).
+ *  note the next chord keeps is), `shared` (ringed with a dashed line, as a note two CAGED shapes share is), `cue`
+ *  (a thick ring in the "next" colour, as Jam's next chord's root is) or `say` (what to add to the place's spoken name).
+ *  A note off the scale shown has the role "extra": a plain dot, the label in the text colour.
  *  `tap`, if a tab gives one, makes every place a button: `{ pick(string, fret), name(string, fret), home }`, where
  *  `name` is the note's name to speak, or null to leave it out, and `home` ({ s, f }) takes the focus until a place
  *  has had it. The neck is then one Tab stop, and the arrow keys move.
@@ -203,7 +204,9 @@ function neck(mark, { tap, overlay, neckClass = "" } = {}) {
       } else {
         const ring = m.stays ? noteMark(m.role, mid(f), y(s), r + 4, `fill="none" stroke="var(--nut)" stroke-width="2.5"`)
           : m.shared ? noteMark(m.role, mid(f), y(s), r + 4, `class="shared" fill="none" stroke="var(--nut)" stroke-width="2" stroke-dasharray="3.5 2.5"`) : "";
-        svg += `<g class="note${m.stays ? " stays" : ""}" data-role="${m.role}" data-place="${s},${f}" opacity="${m.faint ? 0.28 : 1}">${ring}${noteMark(m.role, mid(f), y(s), r, `fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"`)}
+        // The cue ring sits outside the note, so it hides neither the root's square nor the label.
+        const cue = m.cue ? noteMark(m.role, mid(f), y(s), r + 5, `class="cue-ring" fill="none" stroke="var(--next)" stroke-width="4.5"`) : "";
+        svg += `<g class="note${m.stays ? " stays" : ""}${m.cue ? " cue" : ""}" data-role="${m.role}" data-place="${s},${f}" opacity="${m.faint ? 0.28 : 1}">${ring}${cue}${noteMark(m.role, mid(f), y(s), r, `fill="${FILL[m.role]}" stroke="rgb(0 0 0 / 0.35)"`)}
           <text x="${mid(f)}" y="${y(s) + 4}" text-anchor="middle" font-size="${m.label.length > 2 ? 9.5 : 11}" font-weight="700" fill="${INK[m.role]}">${m.label}</text></g>`;
       }
     }
@@ -485,6 +488,7 @@ function scalesTab() {
 // ---- Jam: set up a progression to solo over, with the main scale on the neck, and play it: a count-in, then the form
 // looping with a metronome click, until stopped. The neck shows the main scale (scales per chord come later); under it,
 // the bar grid, the beat dots and the Now / Next line follow the metronome's beats (showJamPosition) without a redraw.
+// In the bar before a change the next chord's roots are ringed on the neck, which alone is drawn again for it.
 
 /** The bars to a line in Jam's bar grid, whatever the form. */
 const BARS_A_LINE = 4;
@@ -493,12 +497,14 @@ function jamTab() {
   const prog = jamProgression();
   const def = T.SCALES.find((s) => s.id === state.scale);
   const key = T.keyName(state.key, state.mode);
-  const { mark } = scaleView(state.key, state.scale, false);
+  const cue = jamCue();
+  jamNeckCue = cue?.pitch ?? null;
+  const mark = jamMark(cue);
   const groups = [...new Set(T.SCALES.map((s) => s.group))];
   const top = `
     <div class="head"><div><h1>Jam in ${key} ${state.mode}</h1>
       <div class="sub">${prog.name}, with the ${T.keyName(state.key, T.flavourOf(state.scale))} ${def.name.toLowerCase()} scale on the neck</div></div>
-      ${legend(["R", ...(def.blue !== undefined ? ["blue"] : []), ["other", "Scale notes"]])}</div>
+      ${legend(["R", ...(def.blue !== undefined ? ["blue"] : []), ["other", "Scale notes"]], '<span><i class="dot ring-cue"></i>Next chord\'s root</span>')}</div>
     <div class="controls">
       ${keyRow(state.mode)}
       <div class="row"><span class="label">Mode</span>${segmented("mode", state.mode, [["major", "Major"], ["minor", "Minor"]])}
@@ -528,6 +534,29 @@ function jamTab() {
     ${lines.join("")}
     <div class="now-next" id="jam-now"></div></section>`;
   return { top, mark, below };
+}
+
+/** The pitch of the change cue Jam's neck was last drawn with, or null, so it is drawn again only when that changes. */
+let jamNeckCue = null;
+
+/** Jam's change cue now: the next chord's root (a chord tone, `{ pitch, name }`) while playing in the bar before a
+ *  change, else null, as during the count-in or when stopped. */
+function jamCue() {
+  const pos = jam.position();
+  if (!pos || pos.countIn) return null;
+  return T.changeCues(T.progressionChords(state.key, state.mode, jamProgression()))[pos.bar] ?? null;
+}
+
+/** What Jam's neck marks: the main scale, and with a `cue` every place holding its pitch ringed, as an extra note if
+ *  the scale doesn't hold it. */
+function jamMark(cue) {
+  const { mark } = scaleView(state.key, state.scale, false);
+  if (!cue) return mark;
+  const extra = { role: "extra", label: state.labels === "notes" ? cue.name : T.intervalBetween(state.key, cue.pitch).short };
+  return (s, f) => {
+    const m = mark(s, f);
+    return T.pitchAt(s, f) === cue.pitch ? { ...(m ?? extra), cue: true } : m;
+  };
 }
 
 // ---- Jam's playback: the metronome (metronome.js) on the Web Audio clock, its clicks synthesised on that clock.
@@ -612,9 +641,15 @@ function toggleJam() {
 const barsAway = (n) => `${n} bar${n === 1 ? "" : "s"}`;
 
 /** Shows where the metronome is under Jam's neck: the current bar lit (none during the count-in, or when stopped), the
- *  current beat's dot, "Count-in" while counting in, and the Now / Next line (bar 1's when stopped). */
+ *  current beat's dot, "Count-in" while counting in, and the Now / Next line (bar 1's when stopped); and on the neck the
+ *  change cue, drawn again when it changes. */
 function showJamPosition() {
   if (state.tab !== "jam" || !$("jam-beats")) return;
+  const cue = jamCue();
+  if ((cue?.pitch ?? null) !== jamNeckCue) {
+    jamNeckCue = cue?.pitch ?? null;
+    $("neck").innerHTML = neck(jamMark(cue));
+  }
   const pos = jam.position();
   const counting = pos?.countIn ?? false;
   const bar = pos && !counting ? pos.bar : null;
