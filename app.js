@@ -4,6 +4,7 @@
 // notes and asks for no brain branches: what you pick lives only while the app is open.
 
 const T = FretworkTheory;
+const M = FretworkMetronome;
 
 // ---- The host protocol: JSON-RPC 2.0 over postMessage with the parent frame.
 
@@ -31,7 +32,10 @@ window.addEventListener("message", (event) => {
     else resolve(message.result);
     return;
   }
-  if (message.method === "ui/resource-teardown") pause();
+  if (message.method === "ui/resource-teardown") {
+    pause();
+    jamStop();
+  }
   if ((message.method === "ui/resource-teardown" || message.method === "ping") && message.id !== undefined) {
     window.parent.postMessage({ jsonrpc: "2.0", id: message.id, result: {} }, "*");
     return;
@@ -478,14 +482,15 @@ function scalesTab() {
   return { top, mark };
 }
 
-// ---- Jam: set up a progression to solo over, with the main scale on the neck. No playback yet: the neck shows the
-// main scale, bar 1's until scales per chord come, and the bar grid under it shows the whole form.
+// ---- Jam: set up a progression to solo over, with the main scale on the neck, and play it: a count-in, then the form
+// looping with a metronome click, until stopped. The neck shows the main scale (scales per chord come later); under it,
+// the bar grid, the beat dots and the Now / Next line follow the metronome's beats (showJamPosition) without a redraw.
 
 /** The bars to a line in Jam's bar grid, whatever the form. */
 const BARS_A_LINE = 4;
 
 function jamTab() {
-  const prog = progressionFor(state.jamProgression);
+  const prog = jamProgression();
   const def = T.SCALES.find((s) => s.id === state.scale);
   const key = T.keyName(state.key, state.mode);
   const { mark } = scaleView(state.key, state.scale, false);
@@ -507,7 +512,8 @@ function jamTab() {
           .join("")}</select></span></div>
     </div>
     <div class="toolbar">
-      <div class="row">${jamTempoControls()}${labelSwitch()}</div>
+      <div class="row"><button class="pill play" data-act="jamPlay">${jam.playing()
+        ? '<span aria-hidden="true">■ </span>Stop' : '<span aria-hidden="true">▶ </span>Play'}</button>${jamTempoControls()}${labelSwitch()}</div>
     </div>`;
   const chords = T.progressionChords(state.key, state.mode, prog);
   const bar = (c, i) => `<li class="bar${i === 0 ? " start" : ""}" aria-label="Bar ${i + 1} of ${chords.length}${i === 0 ? ", the start" : ""}: ${c.nashville}, ${c.name}">
@@ -516,8 +522,115 @@ function jamTab() {
   for (let i = 0; i < chords.length; i += BARS_A_LINE) {
     lines.push(`<ol class="bar-line" start="${i + 1}" style="grid-template-columns: repeat(${BARS_A_LINE}, minmax(0, 1fr))">${chords.slice(i, i + BARS_A_LINE).map((c, j) => bar(c, i + j)).join("")}</ol>`);
   }
-  const below = `<section class="progs bars" aria-label="The bars">${lines.join("")}</section>`;
+  const dots = Array.from({ length: M.BEATS }, (_, i) => `<i class="beat-dot${i === 0 ? " accent" : ""}"></i>`).join("");
+  const below = `<section class="progs bars" aria-label="The bars">
+    <div class="jam-status"><span class="beats" id="jam-beats" role="img"><span class="count-in" id="jam-count-in">Count-in</span>${dots}</span></div>
+    ${lines.join("")}
+    <div class="now-next" id="jam-now"></div></section>`;
   return { top, mark, below };
+}
+
+// ---- Jam's playback: the metronome (metronome.js) on the Web Audio clock, its clicks synthesised on that clock.
+
+/** The Web Audio context, made by the first Play press, as browsers' autoplay rules require. */
+let audio = null;
+
+const pageClock = () => performance.now() / 1000;
+
+/** The clock this play runs on, in seconds: the audio clock, or the page's if there is no Web Audio or it is refused.
+ *  A page test can put a clock of its own, { now() }, in window.__fretworkJamClock before pressing Play, to drive it
+ *  fast, silently. */
+let jamClock = pageClock;
+
+/** Where this play's clicks go: a gain into the speakers, cut off on Stop so no click already scheduled sounds. */
+let out = null;
+
+const jamProgression = () => progressionFor(state.jamProgression);
+
+const jam = M.createMetronome({
+  now: () => jamClock(),
+  tempo: () => state.jamTempo,
+  bars: () => jamProgression().degrees.length,
+  onClick: click,
+  onBeat: showJamPosition,
+});
+
+/** A metronome click at `time` on the audio clock: a short blip, beat 1 higher and louder. */
+function click(time, accent) {
+  if (!out) return;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.frequency.value = accent ? 1760 : 1100;
+  gain.gain.setValueAtTime(accent ? 0.6 : 0.3, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+  osc.connect(gain).connect(out);
+  osc.start(time);
+  osc.stop(time + 0.06);
+}
+
+/** Plays Jam from the count-in, on the audio clock, started (or made) here in the Play press. */
+function jamPlay() {
+  const test = window.__fretworkJamClock;
+  jamClock = test ? () => test.now() : pageClock;
+  if (!test) {
+    try {
+      audio ??= new AudioContext();
+    } catch {
+      audio = null; // No Web Audio: it plays on the page's clock, silently.
+    }
+  }
+  if (audio && !test) {
+    out = audio.createGain();
+    out.connect(audio.destination);
+    jamClock = () => audio.currentTime;
+    audio.resume().catch(() => {
+      // Refused: the audio clock wouldn't move, so it plays again from the count-in on the page's clock, silently.
+      out = null;
+      jamClock = pageClock;
+      if (jam.playing()) jam.start();
+    });
+  }
+  jam.start();
+}
+
+/** Stops Jam's playback and goes back to bar 1, silencing any click already scheduled and resting the audio. */
+function jamStop() {
+  jam.stop();
+  out?.disconnect();
+  out = null;
+  if (audio?.state === "running") audio.suspend().catch(() => {});
+}
+
+/** Play or Stop, from the button or Space. */
+function toggleJam() {
+  if (jam.playing()) jamStop();
+  else jamPlay();
+  render();
+}
+
+/** "1 bar", "3 bars". */
+const barsAway = (n) => `${n} bar${n === 1 ? "" : "s"}`;
+
+/** Shows where the metronome is under Jam's neck: the current bar lit (none during the count-in, or when stopped), the
+ *  current beat's dot, "Count-in" while counting in, and the Now / Next line (bar 1's when stopped). */
+function showJamPosition() {
+  if (state.tab !== "jam" || !$("jam-beats")) return;
+  const pos = jam.position();
+  const counting = pos?.countIn ?? false;
+  const bar = pos && !counting ? pos.bar : null;
+  document.querySelectorAll("#below .bar").forEach((el, i) => {
+    el.classList.toggle("now", i === bar);
+    if (i === bar) el.setAttribute("aria-current", "true");
+    else el.removeAttribute("aria-current");
+  });
+  const beat = pos?.beat ?? null;
+  $("jam-count-in").hidden = !counting;
+  document.querySelectorAll("#jam-beats .beat-dot").forEach((el, i) => el.classList.toggle("on", i === beat));
+  $("jam-beats").setAttribute("aria-label", pos === null ? "Stopped" : `${counting ? "Count-in, " : ""}${beat === null ? "starting" : `beat ${beat + 1} of ${M.BEATS}`}`);
+  const chords = T.progressionChords(state.key, state.mode, jamProgression());
+  const { now, next, bars } = counting ? { now: null, next: chords[0], bars: 1 } : T.nowNext(chords, bar ?? 0);
+  $("jam-now").innerHTML = [now ? `Now <b>${now.name}</b>` : "Count-in", next ? `Next <b>${next.name}</b> in ${barsAway(bars)}` : ""]
+    .filter(Boolean).join(" · ");
 }
 
 /** Jam's tempo: a number box, a slider and a Tap button, kept in step by setJamTempo. */
@@ -852,6 +965,7 @@ function render() {
   pick = view.tap?.pick ?? null;
   $("neck").innerHTML = neck(view.mark, view);
   $("below").innerHTML = view.below ?? "";
+  showJamPosition();
   if (keep && !active.isConnected) {
     const selector = `[data-act="${keep.act}"]${keep.val === undefined ? "" : `[data-val="${CSS.escape(keep.val)}"]`}`;
     [...document.querySelectorAll(selector)].find((el) => !el.closest("[hidden]"))?.focus({ preventScroll: true });
@@ -873,6 +987,19 @@ function pickPlace(s, f) {
   pick(s, f);
   render();
 }
+
+// Space plays and stops Jam while it shows, wherever the focus is but the tempo box. It is taken before anything else
+// sees it, and its keyup too, so a focused button isn't also clicked and a select doesn't open.
+const jamSpace = (event) => event.key === " " && state.tab === "jam" && event.target.dataset?.act !== "jamTempo";
+document.addEventListener("keydown", (event) => {
+  if (!jamSpace(event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) toggleJam();
+}, true);
+document.addEventListener("keyup", (event) => {
+  if (jamSpace(event)) event.preventDefault();
+}, true);
 
 // The arrow keys move between places on a tappable neck, without redrawing it; Enter and Space pick.
 document.addEventListener("keydown", (event) => {
@@ -907,9 +1034,9 @@ document.addEventListener("click", (event) => {
   if (!el) return;
   const value = el.dataset.val;
   switch (el.dataset.act) {
-    case "tab": if (value !== state.tab) pause(); state.tab = value; break;
+    case "tab": if (value !== state.tab) { pause(); jamStop(); } state.tab = value; break;
     case "key": pause(); state.key = Number(value); state.start = null; state.focus = null; break;
-    case "mode": if (value !== state.mode) restart(); state.mode = value; break;
+    case "mode": if (value !== state.mode) restart(); state.mode = value; jam.reform(); break;
     case "prev": goTo(state.step - 1); break;
     case "next": goTo(state.step + 1); break;
     case "step": goTo(Number(value)); break;
@@ -928,6 +1055,7 @@ document.addEventListener("click", (event) => {
     case "shape": state.shape = value; break;
     case "interval": state.interval = value; break;
     case "jamTap": tapJamTempo(); return;
+    case "jamPlay": toggleJam(); return;
     case "place": {
       pickPlace(...placeOf(el));
       return;
@@ -941,7 +1069,7 @@ document.addEventListener("change", (event) => {
   const value = event.target.value;
   switch (event.target.dataset?.act) {
     case "progression": restart(); state.progression = value; break;
-    case "jamProgression": state.jamProgression = value; break;
+    case "jamProgression": state.jamProgression = value; jam.reform(); break;
     case "jamScale": state.scale = value; break;
     case "jamTempo": commitJamTempo(event.target); return;
     default: return;
@@ -974,8 +1102,15 @@ document.addEventListener("visibilitychange", () => {
     pause();
     render();
   }
+  if (document.hidden && jam.playing()) {
+    jamStop();
+    render();
+  }
 });
-window.addEventListener("pagehide", pause);
+window.addEventListener("pagehide", () => {
+  pause();
+  jamStop();
+});
 
 // ---- Start: draw at once, then greet the host. Opened on its own, outside the AIOE, it simply never hears back.
 

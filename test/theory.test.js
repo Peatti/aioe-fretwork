@@ -428,3 +428,32 @@ test("tap tempo: only the last 4 taps count", () => {
   // The first intervals are slow; the last three are 500 ms apart.
   assert.equal(T.tapTempo([0, 1000, 2000, 2500, 3000, 3500]), 120);
 });
+
+test("Now and Next: the next different chord and how many bars away, counting the loop back to the top", () => {
+  const prog = (mode, id) => T.PROGRESSIONS[mode].find((p) => p.id === id);
+  const line = (chords, bar) => {
+    const { now, next, bars } = T.nowNext(chords, bar);
+    return `${now.name} ${next ? `${next.name} ${bars}` : "-"}`;
+  };
+  const all = (mode, id, key) => {
+    const chords = T.progressionChords(key, mode, prog(mode, id));
+    return chords.map((_, bar) => line(chords, bar));
+  };
+  assert.deepEqual(all("major", "blues", 9), [
+    "A7 D7 4", "A7 D7 3", "A7 D7 2", "A7 D7 1", "D7 A7 2", "D7 A7 1",
+    "A7 E7 2", "A7 E7 1", "E7 D7 1", "D7 A7 1", "A7 E7 1", "E7 A7 1",
+  ]);
+  assert.deepEqual(all("major", "quick-change", 9), [
+    "A7 D7 1", "D7 A7 1", "A7 D7 2", "A7 D7 1", "D7 A7 2", "D7 A7 1",
+    "A7 E7 2", "A7 E7 1", "E7 D7 1", "D7 A7 1", "A7 E7 1", "E7 A7 1",
+  ]);
+  assert.deepEqual(all("minor", "minor-blues", 9), [
+    "Am Dm 4", "Am Dm 3", "Am Dm 2", "Am Dm 1", "Dm Am 2", "Dm Am 1",
+    "Am F 2", "Am F 1", "F Em 1", "Em Am 1", "Am Em 1", "Em Am 1",
+  ]);
+  assert.deepEqual(all("major", "pop", 0), ["C G 1", "G Am 1", "Am F 1", "F C 1"]);
+  // The rock progression ends on the 1 and starts on it: from bar 4 the next different chord is the 5, in bar 2.
+  assert.deepEqual(all("major", "rock", 0), ["C G 1", "G F 1", "F C 1", "C G 2"]);
+  // One chord all the way round has no next.
+  assert.equal(line(T.progressionChords(0, "major", { degrees: [0, 0] }), 1), "C -");
+});
