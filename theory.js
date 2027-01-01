@@ -155,7 +155,8 @@
   ];
 
   /** Common progressions, as degrees of the key (0 = the 1 chord), using only the key's own triads.
-   *  `bars` is how many chords to a line when they are shown, for forms like the 12-bar blues. */
+   *  `bars` is how many chords to a line when they are shown, for forms like the 12-bar blues. `dominant7` names every
+   *  chord as a dominant 7th (A7, D7, E7 in A), as the major blues plays them; see `progressionChords`. */
   const PROGRESSIONS = {
     major: [
       { id: "three-chord", name: "Three-chord trick", use: "Rock, folk and country", degrees: [0, 3, 4] },
@@ -164,7 +165,8 @@
       { id: "sad-pop", name: "Minor-feel pop", use: "The pop progression starting on the 6m", degrees: [5, 3, 0, 4] },
       { id: "jazz", name: "2–5–1", use: "The jazz turnaround", degrees: [1, 4, 0] },
       { id: "rock", name: "Rock", use: "Classic rock: down from the 5 to the 4", degrees: [0, 4, 3, 0] },
-      { id: "blues", name: "12-bar blues", use: "Blues and rock 'n' roll, one chord a bar", degrees: [0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4], bars: 4 },
+      { id: "blues", name: "Slow-change 12-bar blues", use: "Blues and rock 'n' roll, one chord a bar", degrees: [0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4], bars: 4, dominant7: true },
+      { id: "quick-change", name: "Quick-change 12-bar blues", use: "The 12-bar blues with the 4 in bar 2", degrees: [0, 3, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4], bars: 4, dominant7: true },
     ],
     minor: [
       { id: "minor-three", name: "Minor three-chord", use: "The minor 1, 4 and 5", degrees: [0, 3, 4] },
@@ -175,6 +177,18 @@
       { id: "minor-blues", name: "Minor 12-bar blues", use: "Minor blues, one chord a bar", degrees: [0, 0, 0, 0, 3, 3, 0, 0, 5, 4, 0, 4], bars: 4 },
     ],
   };
+
+  /** The chords of a progression in a key, one per step, as `triads` gives them. In a `dominant7` form each is named
+   *  and numbered as a dominant 7th (A7 and 1⁷ rather than A and 1); its `tones` stay the triad's root, 3rd and 5th. */
+  function progressionChords(pitch, mode, prog) {
+    const chords = triads(pitch, mode);
+    return prog.degrees.map((d) => {
+      const c = chords[d];
+      if (!prog.dominant7) return c;
+      const root = c.tones[0].name, number = c.nashville.replace(/[m°+]$/, "");
+      return { ...c, name: root + "7", nashville: number + "⁷" };
+    });
+  }
 
   /** The pitch class at a fret (0 = open) on a string (0 = high e). */
   function pitchAt(string, fret) {
@@ -399,7 +413,7 @@
   }
 
   const FretworkTheory = {
-    POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, pitchAt, noteName,
+    POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, progressionChords, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
     intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
     commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes,

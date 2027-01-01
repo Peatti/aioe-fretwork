@@ -100,6 +100,31 @@ test("common progressions, by degree, for major and minor keys", () => {
   }
 });
 
+test("the 12-bar blues forms, with the major ones named as dominant 7ths", () => {
+  const prog = (mode, id) => T.PROGRESSIONS[mode].find((p) => p.id === id);
+  const bars = (p) => p.degrees.map((d) => d + 1).join(" ").replace(/(\d \d \d \d) /g, "$1 | ");
+  assert.equal(bars(prog("major", "quick-change")), "1 4 1 1 | 4 4 1 1 | 5 4 1 5");
+  assert.equal(bars(prog("major", "blues")), "1 1 1 1 | 4 4 1 1 | 5 4 1 5");
+  assert.equal(prog("major", "quick-change").name, "Quick-change 12-bar blues");
+  assert.equal(prog("major", "blues").name, "Slow-change 12-bar blues");
+  assert.equal(prog("major", "quick-change").bars, 4);
+  assert.equal(T.PROGRESSIONS.major.filter((p) => p.name.includes("12-bar")).length, 2, "no duplicate form");
+
+  const chords = (pitch, mode, id) => T.progressionChords(pitch, mode, prog(mode, id));
+  const names = (pitch, mode, id) => chords(pitch, mode, id).map((c) => c.name).join(" ");
+  assert.equal(names(9, "major", "quick-change"), "A7 D7 A7 A7 D7 D7 A7 A7 E7 D7 A7 E7");
+  assert.equal(names(3, "major", "blues"), "E♭7 E♭7 E♭7 E♭7 A♭7 A♭7 E♭7 E♭7 B♭7 A♭7 E♭7 B♭7");
+  assert.equal(names(6, "major", "quick-change"), "F♯7 B7 F♯7 F♯7 B7 B7 F♯7 F♯7 C♯7 B7 F♯7 C♯7");
+  assert.deepEqual([...new Set(chords(9, "major", "quick-change").map((c) => c.nashville))], ["1⁷", "4⁷", "5⁷"]);
+  assert.deepEqual(chords(9, "major", "blues")[0].tones.map((t) => t.name), ["A", "C♯", "E"], "still played as the triad");
+
+  // The minor blues keeps its minor chords, and other forms their triads.
+  assert.equal(names(9, "minor", "minor-blues"), "Am Am Am Am Dm Dm Am Am F Em Am Em");
+  assert.deepEqual(chords(9, "minor", "minor-blues").map((c) => c.nashville).slice(8), ["♭6", "5m", "1m", "5m"]);
+  assert.equal(names(7, "major", "pop"), "G D Em C");
+  assert.deepEqual(chords(7, "major", "pop"), prog("major", "pop").degrees.map((d) => T.triads(7, "major")[d]));
+});
+
 test("seventh chords of a major key", () => {
   const chords = T.sevenths(0, "major");
   assert.deepEqual(chords.map((c) => c.name), ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7♭5"]);

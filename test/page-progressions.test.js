@@ -82,7 +82,7 @@ test("the Progressions tab: step and play through the changes", { skip, timeout:
       await layer.locator('select[data-act="progression"] option').allTextContents(),
       ["Three-chord trick: Rock, folk and country", "Pop progression: Countless pop songs", "'50s progression: Doo-wop and ballads",
         "Minor-feel pop: The pop progression starting on the 6m", "2–5–1: The jazz turnaround", "Rock: Classic rock: down from the 5 to the 4",
-        "12-bar blues: Blues and rock 'n' roll, one chord a bar"],
+        "Slow-change 12-bar blues: Blues and rock 'n' roll, one chord a bar", "Quick-change 12-bar blues: The 12-bar blues with the 4 in bar 2"],
     );
     const steps = frame.locator('#below [data-act="step"]');
     assert.deepEqual(await steps.evaluateAll((bs) => bs.map((b) => b.innerText.replace(/\s+/g, " ").trim())), ["1 C", "4 F", "5 G"]);
@@ -208,6 +208,8 @@ test("the Progressions tab: step and play through the changes", { skip, timeout:
     await stopsOn("changing the progression", () => layer.locator('[data-act="progression"]').selectOption("minor-blues"));
     await frame.getByRole("heading", { name: "Minor 12-bar blues in G minor" }).waitFor();
     assert.equal(await steps.count(), 12);
+    assert.deepEqual((await steps.evaluateAll((bs) => bs.map((b) => b.querySelector(".name").textContent))).join(" "),
+      "Gm Gm Gm Gm Cm Cm Gm Gm E♭ Dm Gm Dm", "the minor blues keeps its minor chords");
     assert.equal(await frame.locator("#below .steps").evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length), 4, "four bars to a line");
     await stopsOn("hiding the app", () => frame.evaluate(() => {
       Object.defineProperty(document, "hidden", { value: true, configurable: true });
@@ -228,6 +230,13 @@ test("the Progressions tab: step and play through the changes", { skip, timeout:
     assert.equal(await frame.locator('.layer:not([hidden]) [data-act="labels"][data-val="intervals"]').getAttribute("aria-pressed"), "true");
     await click(frame, "tab", "progressions");
     assert.deepEqual((await marks(frame)).now, ["3", "5", "R"]);
+
+    // The major blues forms name their chords as dominant 7ths.
+    await layer.locator('[data-act="progression"]').selectOption("quick-change");
+    await frame.getByRole("heading", { name: "Quick-change 12-bar blues in F♯ major" }).waitFor();
+    assert.deepEqual((await steps.evaluateAll((bs) => bs.map((b) => b.innerText.replace(/\s+/g, " ").trim()))).slice(0, 4),
+      ["1⁷ F♯7", "4⁷ B7", "1⁷ F♯7", "1⁷ F♯7"]);
+    assert.equal(await steps.count(), 12);
 
     // Chords fade in, unless the user asked for less motion.
     const animation = () => frame.$eval("#neck svg .note", (g) => getComputedStyle(g).animationName);
