@@ -457,3 +457,22 @@ test("Now and Next: the next different chord and how many bars away, counting th
   // One chord all the way round has no next.
   assert.equal(line(T.progressionChords(0, "major", { degrees: [0, 0] }), 1), "C -");
 });
+
+test("the change cue: in the bar before each real change, the next chord's root, counting the loop back to the top", () => {
+  const prog = (mode, id) => T.PROGRESSIONS[mode].find((p) => p.id === id);
+  const cues = (mode, id, key) =>
+    T.changeCues(T.progressionChords(key, mode, prog(mode, id))).map((r) => (r ? r.name : "-")).join(" ");
+  // Slow change in A: cues in bars 4 (→D), 6 (→A), 8 (→E), 9 (→D), 10 (→A) and 12 (→A, back to the top).
+  assert.equal(cues("major", "blues", 9), "- - - D - A - E D A E A");
+  assert.equal(cues("major", "quick-change", 9), "D A - D - A - E D A E A");
+  assert.equal(cues("minor", "minor-blues", 9), "- - - D - A - F E A E A");
+  // Every bar of a 4-chord progression changes, and the last loops to bar 1's chord.
+  assert.equal(cues("major", "pop", 0), "G A F C");
+  // The rock progression ends on the 1 and starts on it: no cue in bar 4.
+  assert.equal(cues("major", "rock", 0), "G F C -");
+  // The cue is the root: its pitch too.
+  assert.equal(T.changeCues(T.progressionChords(9, "major", prog("major", "blues")))[3].pitch, 2);
+  // One chord all the way round never cues.
+  assert.deepEqual(T.changeCues(T.progressionChords(0, "major", { degrees: [0, 0] })), [null, null]);
+  assert.deepEqual(T.changeCues(T.progressionChords(0, "major", { degrees: [0] })), [null]);
+});

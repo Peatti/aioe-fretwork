@@ -439,11 +439,20 @@
     return { now, next: null, bars: null };
   }
 
+  /** The change cue of a progression's `chords`: for each bar, the root of the next bar's chord (`{ pitch, name, … }`,
+   *  as the chord's tones give it) if that chord is a different one, counting the loop back to the top; else null. */
+  function changeCues(chords) {
+    return chords.map((c, i) => {
+      const next = chords[(i + 1) % chords.length];
+      return next.name === c.name ? null : next.tones[0];
+    });
+  }
+
   const FretworkTheory = {
     POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, progressionChords, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
     intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
-    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo, nowNext,
+    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo, nowNext, changeCues,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;

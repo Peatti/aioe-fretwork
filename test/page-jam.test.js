@@ -351,3 +351,105 @@ test("the Jam tab plays on the real Web Audio clock: at 220 bpm, the count-in an
     await host.teardown();
   }
 });
+
+test("the Jam tab's change cue: the next chord's roots ringed in the bar before a change, and gone after", { skip, timeout: 60_000 }, async () => {
+  const T = require("../theory.js");
+  const { startFakeHost } = await import(pathToFileURL(KIT).href);
+  const host = await startFakeHost({ app: APP, record: true });
+  const { frame, page } = host;
+  try {
+    await frame.getByText("Triads in C major").waitFor({ timeout: 10_000 });
+    await click(frame, "tab", "jam");
+    const layer = frame.locator(".layer:not([hidden])");
+    // The slow-change blues in A, with the A major pentatonic (A B C♯ E F♯), which has no D: bar 4's cue is extra notes.
+    await click(frame, "key", 9);
+    await layer.locator('[data-act="jamProgression"]').selectOption("blues");
+    await layer.locator('[data-act="jamScale"]').selectOption("majpent");
+    await frame.evaluate(() => { window.__fretworkJamClock = { t: 0, now() { return this.t; } }; });
+    const box = layer.locator('[data-act="jamTempo"]');
+    await box.fill("60");
+    await box.press("Tab");
+    const at = (beats) => frame.evaluate((t) => { window.__fretworkJamClock.t = t; }, 0.05 + beats + 0.001);
+    const bar = (n) => at(4 + (n - 1) * 4); // beat 1 of bar n, after the count-in
+
+    /** The cued places, as "string,fret", sorted, each with its role and label; and whether the cue ring comes before
+     *  (under) the note's own mark and label. */
+    const cued = () => frame.$eval("#neck svg", (svg) => [...svg.querySelectorAll("g.note.cue")].map((g) => {
+      const ring = g.querySelector(".cue-ring");
+      const under = [...g.children].indexOf(ring) < [...g.children].indexOf(g.querySelector("text"));
+      return { place: g.dataset.place, role: g.dataset.role, label: g.querySelector("text").textContent.trim(), under,
+        thick: Number(ring.getAttribute("stroke-width")) >= 4, square: ring.tagName === "rect" };
+    }));
+    const placesOf = (pitch) => {
+      const out = [];
+      T.STRINGS.forEach((_, s) => { for (let f = 0; f <= T.FRETS; f++) if (T.pitchAt(s, f) === pitch) out.push(`${s},${f}`); });
+      return out.sort();
+    };
+    const waitCued = async (places, message) => {
+      let last;
+      for (let i = 0; i < 100; i++) {
+        last = (await cued()).map((c) => c.place).sort();
+        if (JSON.stringify(last) === JSON.stringify(places)) return cued();
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.deepEqual(last, places, message);
+    };
+
+    // Stopped: no cue. The legend names it.
+    await waitCued([], "no cue when stopped");
+    await frame.locator(".legend .dot.ring-cue").waitFor();
+
+    await layer.locator('[data-act="jamPlay"]').click();
+    // The count-in: no cue, though bar 1 follows.
+    await at(0);
+    await waitCued([], "no cue during the count-in");
+    await bar(1);
+    await frame.locator('#below .bar[aria-current="true"]').waitFor();
+    await waitCued([], "bar 1: the next bar is the same chord");
+
+    // Bar 4, before D7: every D from the open strings to fret 12, drawn as extra notes, ringed thick.
+    await bar(4);
+    const d = await waitCued(placesOf(2), "bar 4 rings every D");
+    assert.ok(d.every((c) => c.role === "extra" && c.label === "D" && c.thick && c.under), "extra notes named D, the ring under the label");
+    assert.equal(d.length, placesOf(2).length);
+    // With intervals as the labels, the extra notes are labelled as the key's 4.
+    await click(frame, "labels", "intervals");
+    const d4 = await waitCued(placesOf(2), "the cue stays through a redraw");
+    assert.ok(d4.every((c) => c.role === "extra" && c.label === "4"), "extra notes labelled 4");
+    await click(frame, "labels", "notes");
+
+    // Bar 5: gone, and the D places are off the neck again.
+    await bar(5);
+    await waitCued([], "bar 5: no cue");
+    assert.equal(await frame.locator('#neck g.note[data-role="extra"]').count(), 0, "the extra notes are gone");
+
+    // Bar 6, before A7: the roots ringed, still the red squares, the ring a square round them.
+    await bar(6);
+    const a = await waitCued(placesOf(9), "bar 6 rings every A");
+    assert.ok(a.every((c) => c.role === "R" && c.square && c.under), "the root square keeps its ring outside it");
+    assert.ok((await frame.locator('#neck g.note.cue[data-role="R"] rect:not(.cue-ring)').count()) > 0, "the red square is still drawn");
+
+    // Bar 12 loops to bar 1's A7: ringed.
+    await bar(12);
+    await waitCued(placesOf(9), "bar 12 cues bar 1's chord");
+
+    // Stop: gone.
+    await layer.locator('[data-act="jamPlay"]').click();
+    await waitCued([], "no cue after Stop");
+
+    // The cue colour follows the theme: a colour of its own in light and in dark.
+    const nextColour = () => frame.$eval(".legend .dot.ring-cue", (el) => getComputedStyle(el).boxShadow);
+    const light = await nextColour();
+    await page.evaluate(() => window.__aioeHostSend({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { theme: "dark" } }));
+    await frame.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "dark");
+    const dark = await nextColour();
+    assert.ok(/rgb|oklch|color/.test(light) && /rgb|oklch|color/.test(dark), `a colour in both themes: ${light} / ${dark}`);
+    assert.notEqual(light, dark, "lighter in the dark theme");
+
+    assert.deepEqual(host.record.uncaught, []);
+    assert.deepEqual(host.record.refused, []);
+    assert.deepEqual(host.record.blocked, []);
+  } finally {
+    await host.teardown();
+  }
+});
