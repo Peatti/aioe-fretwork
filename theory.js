@@ -428,11 +428,22 @@
     return Math.min(TAP_TEMPO.max, Math.max(TAP_TEMPO.min, Math.round(60000 / interval)));
   }
 
+  /** Where a bar of a progression's `chords` is going: the chord `now`, the `next` different chord after it, counting
+   *  the loop back to the top, and how many `bars` away it starts; `next` is null if every bar is the same chord. */
+  function nowNext(chords, bar) {
+    const now = chords[bar];
+    for (let k = 1; k < chords.length; k++) {
+      const c = chords[(bar + k) % chords.length];
+      if (c.name !== now.name) return { now, next: c, bars: k };
+    }
+    return { now, next: null, bars: null };
+  }
+
   const FretworkTheory = {
     POSITIONS, PROGRESSIONS, SCALES, STRINGS, STRING_SETS, FRETS, KEY_SPELLING, INTERVALS, flavourOf, keyName, scale, triads, sevenths, progressionChords, pitchAt, noteName,
     stringName, caged, sharedNotes, cagedLink, cagedPast,
     intervals, intervalBetween, midiAt, lowestFret, intervalPlaces, nextStringOffset, intervalShape,
-    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo,
+    commonTones, closeShapes, sharedPlaces, lowerShape, shapeMove, progressionShapes, TAP_TEMPO, tapTempo, nowNext,
   };
   if (typeof module === "object" && module.exports) module.exports = FretworkTheory;
   else root.FretworkTheory = FretworkTheory;

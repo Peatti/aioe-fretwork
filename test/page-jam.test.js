@@ -203,3 +203,151 @@ test("the Jam tab's tempo: a number box, a slider and tap tempo, kept in step", 
     await host.teardown();
   }
 });
+
+test("the Jam tab's playback: a count-in, the bars and beats moving on and looping, Stop, Space and leaving the tab", { skip, timeout: 60_000 }, async () => {
+  const { startFakeHost } = await import(pathToFileURL(KIT).href);
+  const host = await startFakeHost({ app: APP, record: true });
+  const { frame } = host;
+  try {
+    await frame.getByText("Triads in C major").waitFor({ timeout: 10_000 });
+    await click(frame, "tab", "jam");
+    const layer = frame.locator(".layer:not([hidden])");
+    const play = layer.locator('[data-act="jamPlay"]');
+
+    // The metronome on a clock of the test's own, in seconds, moved only by `at`. At 60 bpm a beat is a second; the
+    // first click of the count-in comes 0.05 s after Play.
+    await frame.evaluate(() => { window.__fretworkJamClock = { t: 0, now() { return this.t; } }; });
+    const box = layer.locator('[data-act="jamTempo"]');
+    await box.fill("60");
+    await box.press("Tab");
+    const at = (beats) => frame.evaluate((t) => { window.__fretworkJamClock.t = t; }, 0.05 + beats + 0.001);
+
+    /** What the position display shows: the lit bar (1 up, or null), the lit beat dot (1 up, or null), whether
+     *  "Count-in" shows and the Now / Next line. */
+    const shown = () => frame.evaluate(() => {
+      const lit = [...document.querySelectorAll("#below .bar")].findIndex((b) => b.getAttribute("aria-current") === "true");
+      const dot = [...document.querySelectorAll("#jam-beats .beat-dot")].findIndex((d) => d.classList.contains("on"));
+      return { bar: lit < 0 ? null : lit + 1, beat: dot < 0 ? null : dot + 1,
+        countIn: !document.getElementById("jam-count-in").hidden, line: document.getElementById("jam-now").innerText };
+    });
+    /** Waits for the display to show `want` (its fields), as the metronome's timer runs on its own. */
+    const showing = async (want, message) => {
+      let last;
+      for (let i = 0; i < 100; i++) {
+        last = await shown();
+        if (Object.entries(want).every(([k, v]) => last[k] === v)) return last;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.deepEqual(last, { ...last, ...want }, message);
+    };
+
+    // Stopped: nothing lit, bar 1's Now / Next. The pop progression in C: 4 bars, C G Am F.
+    await layer.locator('[data-act="jamProgression"]').selectOption("pop");
+    assert.equal((await play.innerText()).trim(), "▶ Play");
+    await showing({ bar: null, beat: null, countIn: false, line: "Now C · Next G in 1 bar" });
+    assert.equal(await frame.locator("#jam-beats .beat-dot.accent").count(), 1, "beat 1 is the accent");
+    assert.equal(await frame.locator("#jam-beats .beat-dot").first().getAttribute("class"), "beat-dot accent");
+
+    // Play: the count-in, its beats counted, no bar lit.
+    await play.click();
+    assert.equal((await play.innerText()).trim(), "■ Stop");
+    await showing({ bar: null, beat: null, countIn: true }, "Count-in before the first click");
+    for (let b = 0; b < 4; b++) {
+      await at(b);
+      await showing({ bar: null, beat: b + 1, countIn: true, line: "Count-in · Next C in 1 bar" }, `count-in beat ${b + 1}`);
+    }
+    // Then bar 1 beat 1, and on through the bars and beats.
+    await at(4);
+    await showing({ bar: 1, beat: 1, countIn: false, line: "Now C · Next G in 1 bar" });
+    await at(5);
+    await showing({ bar: 1, beat: 2 });
+    await at(8);
+    await showing({ bar: 2, beat: 1, line: "Now G · Next Am in 1 bar" });
+    await at(19);
+    await showing({ bar: 4, beat: 4, line: "Now F · Next C in 1 bar" });
+    // The form loops.
+    await at(20);
+    await showing({ bar: 1, beat: 1, countIn: false, line: "Now C · Next G in 1 bar" }, "back to the top");
+    assert.equal(await frame.locator('#below .bar[aria-current="true"]').count(), 1);
+
+    // A 12-bar blues while playing: the bar goes on within the new form; a bar past its end goes on from the top.
+    await at(26);
+    await showing({ bar: 2, beat: 3 });
+    await layer.locator('[data-act="jamProgression"]').selectOption("blues");
+    await showing({ bar: 2, beat: 3, line: "Now C7 · Next F7 in 3 bars" }, "the new form, the same bar");
+    await at(24 + 4 * 8);
+    await showing({ bar: 10, beat: 1, line: "Now F7 · Next C7 in 1 bar" });
+    await layer.locator('[data-act="jamProgression"]').selectOption("pop");
+    await showing({ bar: 1, beat: 1, line: "Now C · Next G in 1 bar" }, "past the end of the new form: from the top");
+
+    // Stop goes back to bar 1, nothing lit.
+    await play.click();
+    assert.equal((await play.innerText()).trim(), "▶ Play");
+    await showing({ bar: null, beat: null, countIn: false, line: "Now C · Next G in 1 bar" });
+    await at(60);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(await shown(), { bar: null, beat: null, countIn: false, line: "Now C · Next G in 1 bar" }, "stopped stays stopped");
+
+    // Space toggles, with the focus on the Play button (clicked once, not twice) or elsewhere, but not in the tempo box.
+    await frame.evaluate(() => { window.__fretworkJamClock.t = 0; });
+    await play.focus();
+    await play.press("Space");
+    assert.equal((await play.innerText()).trim(), "■ Stop", "Space plays");
+    await at(0);
+    await showing({ beat: 1, countIn: true });
+    await layer.locator('[data-act="jamTap"]').focus();
+    await frame.locator("body").press("Space");
+    assert.equal((await play.innerText()).trim(), "▶ Play", "Space stops");
+    await box.focus();
+    await box.press("Space");
+    assert.equal((await play.innerText()).trim(), "▶ Play", "not from the tempo box");
+
+    // Leaving the tab stops playback.
+    await frame.evaluate(() => { window.__fretworkJamClock.t = 0; });
+    await play.click();
+    await at(4);
+    await showing({ bar: 1, beat: 1 });
+    await click(frame, "tab", "scales");
+    await click(frame, "tab", "jam");
+    assert.equal((await play.innerText()).trim(), "▶ Play", "stopped on leaving");
+    await showing({ bar: null, beat: null, countIn: false });
+    // And Space does nothing on another tab.
+    await click(frame, "tab", "scales");
+    await frame.locator("body").press("Space");
+    await click(frame, "tab", "jam");
+    assert.equal((await play.innerText()).trim(), "▶ Play");
+
+    assert.deepEqual(host.record.uncaught, []);
+    assert.deepEqual(host.record.refused, []);
+    assert.deepEqual(host.record.blocked, []);
+  } finally {
+    await host.teardown();
+  }
+});
+
+test("the Jam tab plays on the real Web Audio clock: at 220 bpm, the count-in and then bar 1", { skip, timeout: 60_000 }, async () => {
+  const { startFakeHost } = await import(pathToFileURL(KIT).href);
+  const host = await startFakeHost({ app: APP, record: true });
+  const { frame } = host;
+  try {
+    await frame.getByText("Triads in C major").waitFor({ timeout: 10_000 });
+    await click(frame, "tab", "jam");
+    const layer = frame.locator(".layer:not([hidden])");
+    const box = layer.locator('[data-act="jamTempo"]');
+    await box.fill("220");
+    await box.press("Tab");
+    await layer.locator('[data-act="jamPlay"]').click();
+    await frame.locator("#jam-count-in:not([hidden])").waitFor({ timeout: 2_000 });
+    await frame.locator('#below .bar[aria-current="true"]').first().waitFor({ timeout: 5_000 });
+    assert.equal(await frame.locator("#jam-count-in").isHidden(), true, "the count-in is over");
+    assert.equal(await frame.evaluate(() => typeof AudioContext), "function");
+    await layer.locator('[data-act="jamPlay"]').click();
+    assert.equal(await frame.locator('#below .bar[aria-current="true"]').count(), 0);
+
+    assert.deepEqual(host.record.uncaught, []);
+    assert.deepEqual(host.record.refused, []);
+    assert.deepEqual(host.record.blocked, []);
+  } finally {
+    await host.teardown();
+  }
+});
