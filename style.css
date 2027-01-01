@@ -134,9 +134,9 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .prog { background: var(--field); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px 14px; display: grid; gap: 10px; align-content: start; }
 .prog-head { display: flex; flex-direction: column; }
 .steps { display: grid; gap: 6px; }
-.step { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); line-height: 1.2; }
-.step .num { font-weight: 700; font-size: 16px; }
-.step .name { font-size: 13px; color: var(--muted-fg); font-weight: 600; }
+.step, .bar { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); line-height: 1.2; }
+.step .num, .bar .num { font-weight: 700; font-size: 16px; }
+.step .name, .bar .name { font-size: 13px; color: var(--muted-fg); font-weight: 600; }
 .step[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
 .step[aria-pressed="true"] .num { color: var(--primary); }
 /* ---- Under the neck: triad plus one (Arpeggios) */
@@ -169,10 +169,7 @@ h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 /* ---- Jam: the scale picker first on its row, and the bar grid under the neck, four bars to a line */
 .picker.first { margin-left: 0; }
 .bars { display: grid; gap: 6px; }
-.bar-line { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.bar { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); line-height: 1.2; }
-.bar .num { font-weight: 700; font-size: 16px; }
-.bar .name { font-size: 13px; color: var(--muted-fg); font-weight: 600; }
+.bar-line { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .bar.start { border-left: 4px solid var(--fg); }
 .dot.ring-next { background: var(--bg); border: 2px dashed var(--muted-fg); }
 .dot.ring-stays { box-shadow: 0 0 0 2px var(--field), 0 0 0 4px var(--muted-fg); margin-left: 4px; margin-right: 9px; }

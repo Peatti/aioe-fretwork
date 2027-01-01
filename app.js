@@ -68,7 +68,7 @@ const TABS = [
 const state = {
   tab: "triads",
   key: 0,
-  mode: "major", // Triads and Arpeggios: major or minor key
+  mode: "major", // Triads, Arpeggios, Progressions and Jam: major or minor key
   degree: 0, // Triads and Arpeggios: which chord of the key, 0 = I
   scale: "major", // Scales and Jam: a SCALES id, the main scale
   labels: "notes", // "notes" or "intervals"
@@ -278,10 +278,13 @@ function progressions() {
 // ---- Progressions: step or play through the changes of one progression. A beat while playing redraws only what it
 // changes (showProgress), so the focus stays on Pause and the neck keeps its scroll.
 
-function currentProgression() {
+/** The progression with this id in the mode's list, or the list's first if it isn't one. */
+function progressionFor(id) {
   const list = T.PROGRESSIONS[state.mode];
-  return list.find((p) => p.id === state.progression) ?? list[0];
+  return list.find((p) => p.id === id) ?? list[0];
 }
+
+const currentProgression = () => progressionFor(state.progression);
 
 /** What the Progressions tab shows for the current step: its chords, the close shapes if a string set is picked, and
  *  what to mark on the neck. */
@@ -474,19 +477,14 @@ function scalesTab() {
   return { top, mark };
 }
 
-// ---- Jam: set up a progression to solo over, with the main scale on the neck. No playback yet: the neck shows bar 1's
-// scale and the bar grid under it shows the whole form.
+// ---- Jam: set up a progression to solo over, with the main scale on the neck. No playback yet: the neck shows the
+// main scale, bar 1's until scales per chord come, and the bar grid under it shows the whole form.
 
-function jamProgression() {
-  const list = T.PROGRESSIONS[state.mode];
-  return list.find((p) => p.id === state.jamProgression) ?? list[0];
-}
-
-/** The bars a row in Jam's bar grid. */
+/** The bars to a line in Jam's bar grid, whatever the form. */
 const BARS_A_LINE = 4;
 
 function jamTab() {
-  const prog = jamProgression();
+  const prog = progressionFor(state.jamProgression);
   const def = T.SCALES.find((s) => s.id === state.scale);
   const key = T.keyName(state.key, state.mode);
   const { mark } = scaleView(state.key, state.scale, false);
@@ -515,7 +513,7 @@ function jamTab() {
     <span class="num">${c.nashville}</span><span class="name">${c.name}</span></li>`;
   const lines = [];
   for (let i = 0; i < chords.length; i += BARS_A_LINE) {
-    lines.push(`<ol class="bar-line" start="${i + 1}">${chords.slice(i, i + BARS_A_LINE).map((c, j) => bar(c, i + j)).join("")}</ol>`);
+    lines.push(`<ol class="bar-line" start="${i + 1}" style="grid-template-columns: repeat(${BARS_A_LINE}, minmax(0, 1fr))">${chords.slice(i, i + BARS_A_LINE).map((c, j) => bar(c, i + j)).join("")}</ol>`);
   }
   const below = `<section class="progs bars" aria-label="The bars">${lines.join("")}</section>`;
   return { top, mark, below };
@@ -902,13 +900,13 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("change", (event) => {
-  const act = event.target.dataset?.act;
-  if (act === "progression") {
-    restart();
-    state.progression = event.target.value;
-  } else if (act === "jamProgression") state.jamProgression = event.target.value;
-  else if (act === "jamScale") state.scale = event.target.value;
-  else return;
+  const value = event.target.value;
+  switch (event.target.dataset?.act) {
+    case "progression": restart(); state.progression = value; break;
+    case "jamProgression": state.jamProgression = value; break;
+    case "jamScale": state.scale = value; break;
+    default: return;
+  }
   render();
 });
 

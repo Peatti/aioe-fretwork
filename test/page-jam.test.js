@@ -103,8 +103,10 @@ test("the Jam tab: key, progression and scale, the scale on the neck and the bar
     assert.equal(await frame.locator('#below [aria-current]').count(), 0, "nothing is lit yet");
 
     // The neck shows the main scale on the key, its root as the rounded square.
-    assert.deepEqual(await marks(frame), { notes: ["A", "B", "C♯", "D", "E", "F♯", "G♯"], roots: ["A"], rootSquares: (await marks(frame)).rootSquares });
-    assert.ok((await marks(frame)).rootSquares > 0, "the root is a square");
+    const neck = await marks(frame);
+    assert.deepEqual(neck.notes, ["A", "B", "C♯", "D", "E", "F♯", "G♯"]);
+    assert.deepEqual(neck.roots, ["A"]);
+    assert.ok(neck.rootSquares > 0, "the root is a square");
 
     // The scale is shared with the Scales tab, both ways.
     await layer.locator('[data-act="jamScale"]').selectOption("minpent");
